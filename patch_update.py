@@ -110,7 +110,7 @@ class MainActivity : Activity() {
             text = title; textSize = 25f; setTextColor(Color.rgb(31,43,48))
             typeface = Typeface.DEFAULT_BOLD; setPadding(2,0,0,10)
         })
-        setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
+        setContentView(ScrollView(this).apply { isFillViewport = true; background = ParticleGradientDrawable(); addView(root) })
     }
     private fun section(title: String) {
         root.addView(TextView(this).apply {
