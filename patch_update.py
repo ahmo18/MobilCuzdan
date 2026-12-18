@@ -75,7 +75,7 @@ class MainActivity : Activity() {
             android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
             intArrayOf(Color.WHITE, Color.rgb(226,232,244))
         ).apply { cornerRadius = radius - 2f }
-        return android.graphics.drawable.LayerDrawable(arrayOf(outer, inner)).apply { setLayerInset(1, 2, 2, 2) }
+        return android.graphics.drawable.LayerDrawable(arrayOf(outer, inner)).apply { setLayerInset(1, 2, 2, 2, 2) }
     }
 
     private fun baseScreen(title: String) {
