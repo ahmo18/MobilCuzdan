@@ -354,7 +354,7 @@ class MainActivity : Activity() {
         if(isAdmin) item("⚙","Yönetim") { showAdminPanel() }
         root.addView(bar,LinearLayout.LayoutParams(-1,-2).apply { topMargin=18; bottomMargin=8 })
     }
-    private fun showWallet(history: List<String>) {
+    private fun showWallet(history: List<TransactionItem>) {
         baseScreen("Merhaba 👋")
         note(if(isAdmin) "Yönetici hesabı" else "Cüzdanına genel bakış",13f)
         val balanceCard=LinearLayout(this).apply {
@@ -391,7 +391,7 @@ class MainActivity : Activity() {
         }
         button("⇥    Oturumu kapat") { logout() }
         bottomNav()
-        note("Mobil Cüzdan • 2.3 Demo",10f)
+        note("Mobil Cüzdan • 3.0 Demo",10f)
     }
     private fun addTransactionCard(item: TransactionItem, compact: Boolean) {
         val outgoing = item.type.contains("Giden", true) || item.type.contains("Bağış", true) || item.type.contains("azalış", true)
