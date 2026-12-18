@@ -159,16 +159,20 @@ class MainActivity : Activity() {
         section("YENİ HESAP BİLGİLERİ")
         val email = field("E-posta")
         email.inputType = android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS or android.text.InputType.TYPE_CLASS_TEXT
+        val rfid = field("RFID kart ID'si (zorunlu)")
         val pass = field("Şifre (en az 6 karakter)", password = true)
         val confirm = field("Şifreyi tekrar gir", password = true)
-        root.addView(email); root.addView(pass); root.addView(confirm)
+        root.addView(email); root.addView(rfid); root.addView(pass); root.addView(confirm)
         val status = TextView(this).apply { textSize=13f; setTextColor(Color.rgb(170,65,75)); setPadding(3,10,3,4) }
         root.addView(status)
         button("Hesabı oluştur  →") {
             val e=email.text.toString().trim()
+            val cardId=rfid.text.toString().trim().uppercase()
             val p=pass.text.toString()
             val p2=confirm.text.toString()
             if(!e.contains("@") || !e.contains(".")) { status.text="Geçerli bir e-posta adresi gir."; return@button }
+            if(cardId.isBlank()) { status.text="RFID kart ID'si zorunludur."; return@button }
+            if(cardId.any { it.isWhitespace() }) { status.text="RFID kart ID'sinde boşluk olamaz."; return@button }
             if(p.length < 6) { status.text="Şifre en az 6 karakter olmalı."; return@button }
             if(p != p2) { status.text="Şifreler eşleşmiyor."; return@button }
             status.setTextColor(Color.rgb(100,85,130)); status.text="Hesap oluşturuluyor..."
@@ -181,7 +185,13 @@ class MainActivity : Activity() {
                     )
                     val token=account.getString("idToken")
                     val auth=account.getString("localId")
-                    val newCardUid="MC"+java.util.UUID.randomUUID().toString().replace("-","").take(12).uppercase()
+                    val existing=queryDocs(query("kartlar","uid",cardId,2),token)
+                    if(existing.isNotEmpty()) {
+                        request("https://identitytoolkit.googleapis.com/v1/accounts:delete?key="+BuildConfig.FIREBASE_API_KEY,
+                            "POST",JSONObject().put("idToken",token).toString())
+                        throw Exception("Bu RFID kart ID'si zaten başka bir hesaba kayıtlı.")
+                    }
+                    val newCardUid=cardId
                     val documentId="kart_"+newCardUid
                     val fields=JSONObject()
                         .put("uid",strField(newCardUid))
@@ -650,4 +660,4 @@ import re
 g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 24', g)
 g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "2.4"', g)
 gradle.write_text(g, encoding="utf-8")
-print("Mobil Cüzdan 2.4 kaynakları yazıldı.")
+print("Mobil Cüzdan 2.4 RFID kayıt sistemi yazıldı.")
