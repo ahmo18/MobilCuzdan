@@ -39,7 +39,10 @@ private class ParticleGradientDrawable : android.graphics.drawable.Drawable() {
         paint.shader = null
         particles.forEachIndexed { i,p ->
             paint.color = if(i%3==0) Color.argb(105,255,255,255) else Color.argb(75,190,215,255)
-            canvas.drawCircle(b.left+b.width()*p[0],b.top+h*p[1],p[2],paint)
+            val size = p[2] * b.width() * .01f
+            val cx = b.left+b.width()*p[0]
+            val cy = b.top+h*p[1]
+            canvas.drawRect(cx-size,cy-size,cx+size,cy+size,paint)
         }
     }
     override fun setAlpha(alpha:Int) { paint.alpha=alpha }
@@ -144,6 +147,7 @@ class MainActivity : Activity() {
             if (numeric) inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             if (password) inputType = 129
             setPadding(17, 13, 17, 13)
+            minHeight = 116
             setTextColor(Color.rgb(39,52,53))
             setHintTextColor(Color.rgb(142,148,139))
             background = panel(Color.WHITE, 15f)
@@ -177,7 +181,7 @@ class MainActivity : Activity() {
         note("Firebase hesabınla oturum aç.")
         val email = field("E-posta")
         val pass = field("Şifre", password = true)
-        root.addView(email, LinearLayout.LayoutParams(-1,58).apply { topMargin=7; bottomMargin=7 }); root.addView(pass, LinearLayout.LayoutParams(-1,58).apply { topMargin=7; bottomMargin=7 })
+        root.addView(email, LinearLayout.LayoutParams(-1,116).apply { topMargin=7; bottomMargin=7 }); root.addView(pass, LinearLayout.LayoutParams(-1,116).apply { topMargin=7; bottomMargin=7 })
         val status = TextView(this).apply { textSize=13f; setTextColor(Color.rgb(205,75,75)); setPadding(3,10,3,4) }
         root.addView(status)
         button("Giriş yap  →") {
@@ -205,7 +209,7 @@ class MainActivity : Activity() {
         val rfid = field("RFID kart ID'si (zorunlu)")
         val pass = field("Şifre (en az 6 karakter)", password = true)
         val confirm = field("Şifreyi tekrar gir", password = true)
-        listOf(email,rfid,pass,confirm).forEach { root.addView(it, LinearLayout.LayoutParams(-1,58).apply { topMargin=7; bottomMargin=7 }) }
+        listOf(email,rfid,pass,confirm).forEach { root.addView(it, LinearLayout.LayoutParams(-1,116).apply { topMargin=7; bottomMargin=7 }) }
         val status = TextView(this).apply { textSize=13f; setTextColor(Color.rgb(170,65,75)); setPadding(3,10,3,4) }
         root.addView(status)
         button("Hesabı oluştur  →") {
@@ -643,7 +647,7 @@ class MainActivity : Activity() {
         baseScreen("Kullanıcılar")
         note("Kart UID'si veya e-posta ile ara. Bir kullanıcıya dokunarak bakiyesini düzenleyebilirsin.")
         val search = field("Kart UID veya e-posta ara")
-        root.addView(search, LinearLayout.LayoutParams(-1,56).apply { topMargin=5; bottomMargin=8 })
+        root.addView(search, LinearLayout.LayoutParams(-1,112).apply { topMargin=5; bottomMargin=8 })
         val status=TextView(this).apply { text="Kullanıcılar yükleniyor..."; textSize=13f; setTextColor(Color.WHITE); setPadding(3,10,3,10) }
         root.addView(status)
         val list = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
