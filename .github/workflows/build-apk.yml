@@ -40,3 +40,5 @@ jobs:
 # Rebuild 2.2 without top-up request flow
 
 # Rebuild with refreshed 2.3 interface
+
+# Rebuild 2.4 with account registration
