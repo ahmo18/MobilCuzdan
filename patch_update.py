@@ -321,6 +321,23 @@ class MainActivity : Activity() {
         row.addView(makeTile(i2,t2,s2,a2),LinearLayout.LayoutParams(0,-2,1f).apply { leftMargin=6 })
         root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=5; bottomMargin=5 })
     }
+    private fun metricCard(label: String, value: String, accent: Int): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(15,14,15,14)
+            background = panel(Color.WHITE,17f)
+            elevation = 2f
+            addView(TextView(this@MainActivity).apply {
+                text=label; textSize=10f; letterSpacing=.08f; typeface=Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(115,125,150))
+            })
+            addView(TextView(this@MainActivity).apply {
+                text=value; textSize=19f; typeface=Typeface.DEFAULT_BOLD
+                setTextColor(accent); setPadding(0,5,0,0)
+            })
+        }
+    }
+
     private fun bottomNav() {
         val bar=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER; setPadding(5,8,5,8); background=panel(Color.WHITE,22f); elevation=5f }
         fun item(icon:String,label:String,action:()->Unit) {
@@ -355,6 +372,15 @@ class MainActivity : Activity() {
         section("HIZLI İŞLEMLER")
         tileRow("⇄","Para gönder","Transfer",{showTransferDialog()},"♡","Bağış yap","Destek ol",{showDonationDialog()})
         tileRow("↻","Bakiyeyi yenile","Güncel bilgileri al",{loadWallet()},"▤","İşlem geçmişi","Tüm hareketler",{showHistoryScreen()})
+        section("HARCAMA ÖZETİ")
+        val incomingTotal = history.filter { it.type.contains("Gelen", true) || it.type.contains("artış", true) }.sumOf { it.amount }
+        val outgoingTotal = history.filter { it.type.contains("Giden", true) || it.type.contains("Bağış", true) || it.type.contains("azalış", true) }.sumOf { it.amount }
+        val summaryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        summaryRow.addView(metricCard("GELEN", String.format("%.2f ₺", incomingTotal), Color.rgb(30,145,105)),
+            LinearLayout.LayoutParams(0,-2,1f).apply { rightMargin=5 })
+        summaryRow.addView(metricCard("GİDEN", String.format("%.2f ₺", outgoingTotal), Color.rgb(215,82,78)),
+            LinearLayout.LayoutParams(0,-2,1f).apply { leftMargin=5 })
+        root.addView(summaryRow, LinearLayout.LayoutParams(-1,-2).apply { topMargin=4; bottomMargin=5 })
         section("HESABIN")
         tileRow("◉","Profilim","Hesap bilgileri",{showProfile()},if(isAdmin) "⚙" else "♙",if(isAdmin) "Yönetim" else "Hesap",if(isAdmin) "Kullanıcıları yönet" else "Cüzdan bilgileri",{if(isAdmin) showAdminPanel() else showProfile()})
         section("SON İŞLEMLER")
