@@ -36,3 +36,5 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
 
 # 2.2 release build trigger
+
+# Rebuild 2.2 without top-up request flow
