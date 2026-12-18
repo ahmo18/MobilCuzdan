@@ -212,7 +212,6 @@ class MainActivity : Activity() {
         note("Güncel bakiye")
         note("Kart: " + (cardUid ?: "-"))
         section("HIZLI İŞLEMLER")
-        button("＋ Para yükleme talebi") { showTopUpDialog() }
         button("⇄ Para gönder") { showTransferDialog() }
         button("♡ Bağış yap") { showDonationDialog() }
         button("↻ Bakiyeyi ve işlemleri yenile") { loadWallet() }
@@ -247,46 +246,6 @@ class MainActivity : Activity() {
         currentBalance = 0.0
         isAdmin = false
         showLogin()
-    }
-
-    private fun showTopUpDialog() {
-        val amount = field("Tutar (TL)", numeric = true)
-        val method = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Nakit", "Banka havalesi", "Diğer"))
-        }
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 8, 32, 0)
-            addView(amount)
-            addView(method)
-        }
-        AlertDialogBuilder("Para yükleme talebi", "Talep yönetici paneline gönderilir.", layout) {
-            val value = amount.text.toString().replace(',', '.').toDoubleOrNull()
-            if (value == null || value <= 0 || value > 50000) {
-                amount.error = "1 - 50.000 TL arası tutar gir."
-            } else {
-                createTopUp(value, method.selectedItem.toString())
-            }
-        }
-    }
-
-    private fun createTopUp(amount: Double, method: String) {
-        val fields = JSONObject()
-            .put("uid", strField(cardUid ?: ""))
-            .put("authUid", strField(firebaseUid ?: ""))
-            .put("miktar", numField(amount))
-            .put("yontem", strField(method))
-            .put("durum", strField("beklemede"))
-            .put("tarih", timeField())
-        runTask({
-            createDocument("yuklemeTalepleri", fields)
-        }) { error ->
-            if (error == null) {
-                toast("Para yükleme talebin oluşturuldu.")
-                loadWallet()
-            } else toast("Talep oluşturulamadı: " + error.message)
-        }
     }
 
     private fun showTransferDialog() {
@@ -372,70 +331,10 @@ class MainActivity : Activity() {
 
     private fun showAdminPanel() {
         baseScreen("Yönetici paneli")
-        note("Bekleyen talepler ve kullanıcı kartları")
-        note("Veriler Firebase Firestore'dan okunuyor.")
-        button("Talepleri yenile") { showAdminPanel() }
+        cardBox("YÖNETİCİ ARAÇLARI")
+        note("Kullanıcı bakiyelerini doğrudan yönetebilir ve demo işlemlerini görüntüleyebilirsin.")
         button("Kullanıcıları yönet") { showUsers() }
         button("Cüzdana dön") { loadWallet() }
-        val status = TextView(this).apply { text = "Talepler yükleniyor..."; setTextColor(Color.DKGRAY) }
-        root.addView(status)
-        thread {
-            try {
-                val token = idToken ?: error("Oturum bulunamadı")
-                val docs = queryDocs(query("yuklemeTalepleri", null, null, 100), token)
-                runOnUiThread {
-                    status.text = ""
-                    val pending = docs.filter {
-                        stringValue(it.optJSONObject("fields") ?: JSONObject(), "durum") == "beklemede"
-                    }
-                    section("BEKLEYEN TALEPLER (" + pending.size + ")")
-                    if (pending.isEmpty()) note("Bekleyen para yükleme talebi yok.")
-                    pending.forEach { doc ->
-                        val f = doc.optJSONObject("fields") ?: JSONObject()
-                        val uid = stringValue(f, "uid")
-                        val value = numberValue(f, "miktar")
-                        val method = stringValue(f, "yontem")
-                        cardBox(uid + "\n" + String.format("%.2f TL", value) + " • " + method)
-                        button("Onayla") { reviewTopUp(doc.optString("name"), true) }
-                        button("Reddet") { reviewTopUp(doc.optString("name"), false) }
-                    }
-                    section("YÖNETİCİ ARAÇLARI")
-                    button("Kullanıcıları yönet") { showUsers() }
-                    button("Cüzdana dön") { loadWallet() }
-                }
-            } catch (e: Exception) {
-                runOnUiThread { status.text = "Panel yüklenemedi: " + e.message }
-            }
-        }
-    }
-
-    private fun reviewTopUp(documentName: String, approve: Boolean) {
-        runTask({
-            val token = idToken ?: error("Oturum bulunamadı")
-            val requestDoc = request(documentName, "GET", null, token)
-            val f = requestDoc.optJSONObject("fields") ?: error("Talep verisi okunamadı.")
-            if (stringValue(f, "durum") != "beklemede") error("Bu talep daha önce işlenmiş.")
-            val uid = stringValue(f, "uid")
-            val amount = numberValue(f, "miktar")
-            if (approve) {
-                val card = queryDocs(query("kartlar", "uid", uid, 1), token).firstOrNull()
-                    ?: error("Talebin kartı bulunamadı.")
-                val cf = card.optJSONObject("fields") ?: JSONObject()
-                val newBalance = numberValue(cf, "bakiye") + amount
-                updateBalance(card.optString("name"), newBalance, token)
-                addTransaction(uid, "Para yükleme", amount, "Yönetici onayladı", newBalance, token)
-            }
-            val status = if (approve) "onaylandı" else "reddedildi"
-            patchFields(documentName, JSONObject()
-                .put("durum", strField(status))
-                .put("islemTarihi", timeField())
-                .put("islemYapan", strField(firebaseUid ?: "")), listOf("durum", "islemTarihi", "islemYapan"), token)
-        }) { error ->
-            if (error == null) {
-                toast(if (approve) "Talep onaylandı, bakiye güncellendi." else "Talep reddedildi.")
-                showAdminPanel()
-            } else toast("İşlem başarısız: " + error.message)
-        }
     }
 
     private fun showUsers() {
