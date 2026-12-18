@@ -645,8 +645,22 @@ class MainActivity : Activity() {
             val token = idToken ?: error("Oturum yok")
             val doc = queryDocs(query("kartlar", "uid", uid, 1), token).firstOrNull()
                 ?: error("Kart bulunamadı.")
-            updateBalance(doc.optString("name"), value, token)
-            addTransaction(uid, "Yönetici bakiye düzenleme", value, "Yönetici işlemi", value, token)
+            val oldBalance = numberValue(doc.optJSONObject("fields") ?: JSONObject(), "bakiye")
+            val difference = value - oldBalance
+            val type = if (difference >= 0) "Yönetici bakiye artışı" else "Yönetici bakiye azalışı"
+            val description = "Önceki: " + String.format("%.2f ₺", oldBalance) + " • Yeni: " + String.format("%.2f ₺", value)
+            val timestamp = Instant.now().toString()
+            val writes = JSONArray()
+            writes.put(updateWrite(doc.optString("name"), JSONObject().put("bakiye", numField(value)), listOf("bakiye")))
+            writes.put(updateWrite(newDocumentName("islemler"), transactionFields(uid, type, kotlin.math.abs(difference), description, value, timestamp)))
+            writes.put(updateWrite(newDocumentName("yonetici_islemleri"), JSONObject()
+                .put("adminUid", strField(firebaseUid ?: ""))
+                .put("kartUid", strField(uid))
+                .put("eskiBakiye", numField(oldBalance))
+                .put("yeniBakiye", numField(value))
+                .put("fark", numField(difference))
+                .put("tarih", JSONObject().put("timestampValue", timestamp))))
+            commitWrites(writes, token)
         }) { error ->
             if (error == null) {
                 toast("Bakiye güncellendi.")
