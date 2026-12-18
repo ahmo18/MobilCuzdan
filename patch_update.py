@@ -1,99 +1,623 @@
 from pathlib import Path
 
-src = Path("app/src/main/java/com/ahmo18/mobilcuzdan/MainActivity.kt")
-s = src.read_text(encoding="utf-8")
-repls = [
-    ('    private var cardUid: String? = null\n', '    private var cardUid: String? = null\n    private var firebaseUid: String? = null\n'),
-    ('                val token = idToken ?: error("Oturum bulunamadı")\n                val query = JSONObject()', '                val token = idToken ?: error("Oturum bulunamadı")\n                val currentUid = authUid(token)\n                firebaseUid = currentUid\n                val query = JSONObject()'),
-    ('.put("value", JSONObject().put("stringValue", authUid(token)))))', '.put("value", JSONObject().put("stringValue", currentUid))))'),
-    ('        button("Yenile") { loadWallet() }\n', '        button("Para yükleme talebi oluştur") { showTopUpDialog() }\n        button("Yenile") { loadWallet() }\n'),
-    ('        note("Para gönderme ve bağış özellikleri, güvenli sunucu tarafı işlem doğrulaması eklendikten sonra açılacak.")\n', '        note("Para yükleme talepleri yönetici onayı bekler. Talep oluşturmak bakiyeni değiştirmez.")\n        note("Para gönderme ve bağış özellikleri, güvenli sunucu tarafı işlem doğrulaması eklendikten sonra açılacak.")\n'),
-]
-for old, new in repls:
-    if old not in s:
-        raise SystemExit("Beklenen Kotlin bölümü bulunamadı: " + old[:80])
-    s = s.replace(old, new, 1)
+# 2.2: replace the demo activity with the expanded wallet/admin experience.
+source = r'''package com.ahmo18.mobilcuzdan
 
-methods = r"""
-    private fun showTopUpDialog() {
-        val amountInput = EditText(this).apply {
-            hint = "Tutar (TL)"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+import android.app.Activity
+import android.os.Bundle
+import android.graphics.Typeface
+import android.graphics.Color
+import android.view.Gravity
+import android.widget.*
+import org.json.JSONObject
+import org.json.JSONArray
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.time.Instant
+import kotlin.concurrent.thread
+
+class MainActivity : Activity() {
+    private var idToken: String? = null
+    private var firebaseUid: String? = null
+    private var cardUid: String? = null
+    private var cardDocument: String? = null
+    private var currentBalance = 0.0
+    private var isAdmin = false
+    private lateinit var root: LinearLayout
+    private val purple = Color.rgb(103, 80, 164)
+    private val dark = Color.rgb(35, 30, 45)
+    private val bg = Color.rgb(247, 245, 250)
+    private val apiBase get() = "https://firestore.googleapis.com/v1/projects/" + BuildConfig.FIREBASE_PROJECT_ID + "/databases/(default)/documents"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        showLogin()
+    }
+
+    private fun baseScreen(title: String) {
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(22, 26, 22, 24)
+            setBackgroundColor(bg)
         }
+        val heading = TextView(this).apply {
+            text = title
+            textSize = 26f
+            setTextColor(dark)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, 12)
+        }
+        root.addView(heading)
+        setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
+    }
+
+    private fun section(title: String) {
+        root.addView(TextView(this).apply {
+            text = title
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(purple)
+            setPadding(0, 20, 0, 6)
+        })
+    }
+
+    private fun note(message: String, size: Float = 14f) {
+        root.addView(TextView(this).apply {
+            text = message
+            textSize = size
+            setTextColor(Color.DKGRAY)
+            setPadding(0, 6, 0, 6)
+        })
+    }
+
+    private fun cardBox(message: String, large: Boolean = false) {
+        val box = TextView(this).apply {
+            text = message
+            textSize = if (large) 29f else 15f
+            typeface = if (large) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            setTextColor(if (large) purple else dark)
+            setPadding(18, 17, 18, 17)
+            setBackgroundColor(Color.WHITE)
+        }
+        root.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 7; bottomMargin = 4 })
+    }
+
+    private fun field(hint: String, numeric: Boolean = false, password: Boolean = false): EditText {
+        return EditText(this).apply {
+            this.hint = hint
+            textSize = 16f
+            setSingleLine(true)
+            if (numeric) inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            if (password) inputType = 129
+            setPadding(16, 10, 16, 10)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(purple)
+        }
+    }
+
+    private fun button(label: String, action: () -> Unit) {
+        root.addView(Button(this).apply {
+            text = label
+            isAllCaps = false
+            setOnClickListener { action() }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 7 })
+    }
+
+    private fun runTask(work: () -> Unit, done: (Exception?) -> Unit) {
+        thread {
+            var failure: Exception? = null
+            try { work() } catch (e: Exception) { failure = e }
+            runOnUiThread { done(failure) }
+        }
+    }
+
+    private fun showLogin() {
+        baseScreen("Mobil Cüzdan")
+        cardBox("Cüzdanın. Kontrol sende.", true)
+        note("Firebase hesabınla giriş yap.")
+        val email = field("E-posta")
+        val pass = field("Şifre", password = true)
+        root.addView(email)
+        root.addView(pass)
+        val status = TextView(this).apply { textSize = 14f; setTextColor(Color.DKGRAY) }
+        root.addView(status)
+        button("Giriş yap") {
+            val e = email.text.toString().trim()
+            val p = pass.text.toString()
+            if (e.isBlank() || p.isBlank()) {
+                status.text = "E-posta ve şifre gerekli."
+                return@button
+            }
+            status.text = "Giriş yapılıyor..."
+            thread {
+                try {
+                    val result = firebaseLogin(e, p)
+                    idToken = result.getString("idToken")
+                    firebaseUid = authUid(idToken!!)
+                    runOnUiThread { loadWallet() }
+                } catch (ex: Exception) {
+                    runOnUiThread { status.text = "Giriş başarısız: " + ex.message }
+                }
+            }
+        }
+    }
+
+    private fun firebaseLogin(email: String, password: String): JSONObject {
+        val url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + BuildConfig.FIREBASE_API_KEY
+        val body = JSONObject().put("email", email).put("password", password).put("returnSecureToken", true)
+        return request(url, "POST", body.toString())
+    }
+
+    private fun authUid(token: String): String {
+        val result = request(
+            "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + BuildConfig.FIREBASE_API_KEY,
+            "POST",
+            JSONObject().put("idToken", token).toString()
+        )
+        return result.getJSONArray("users").getJSONObject(0).getString("localId")
+    }
+
+    private fun claimOrCheckAdmin(token: String, auth: String): Boolean {
+        val path = apiBase + "/ayarlar/uygulama"
+        return try {
+            val config = request(path, "GET", null, token)
+            val saved = config.optJSONObject("fields")?.optJSONObject("adminUid")?.optString("stringValue") ?: ""
+            saved == auth
+        } catch (e: Exception) {
+            if (e.message?.contains("404") == true || e.message?.contains("NOT_FOUND") == true) {
+                val fields = JSONObject().put("adminUid", strField(auth))
+                val body = JSONObject().put("fields", fields)
+                request(apiBase + "/ayarlar?documentId=uygulama", "POST", body.toString(), token)
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun loadWallet() {
+        baseScreen("Hesabım")
+        note("Cüzdan bilgileri yükleniyor...")
+        thread {
+            try {
+                val token = idToken ?: error("Oturum bulunamadı")
+                val auth = firebaseUid ?: authUid(token).also { firebaseUid = it }
+                isAdmin = claimOrCheckAdmin(token, auth)
+                val query = query("kartlar", "authUid", auth, 1)
+                val docs = queryDocs(query, token)
+                val doc = docs.firstOrNull() ?: error("Bu Firebase hesabına bağlı kart bulunamadı. Kartın authUid alanını kontrol et.")
+                val f = doc.optJSONObject("fields") ?: JSONObject()
+                cardUid = stringValue(f, "uid")
+                cardDocument = doc.optString("name")
+                if (cardUid.isNullOrBlank()) error("Kart UID alanı eksik.")
+                currentBalance = numberValue(f, "bakiye")
+                val history = loadHistory(token, cardUid!!)
+                runOnUiThread { showWallet(history) }
+            } catch (ex: Exception) {
+                runOnUiThread {
+                    baseScreen("Hesabım")
+                    cardBox("Hesap yüklenemedi")
+                    note(ex.message ?: "Bilinmeyen hata")
+                    button("Tekrar dene") { loadWallet() }
+                    button("Çıkış yap") { logout() }
+                }
+            }
+        }
+    }
+
+    private fun showWallet(history: List<String>) {
+        baseScreen(if (isAdmin) "Yönetici cüzdanı" else "Cüzdanım")
+        if (isAdmin) cardBox("YÖNETİCİ MODU AKTİF", false)
+        cardBox(String.format("%.2f TL", currentBalance), true)
+        note("Güncel bakiye")
+        note("Kart: " + (cardUid ?: "-"))
+        section("HIZLI İŞLEMLER")
+        button("＋ Para yükleme talebi") { showTopUpDialog() }
+        button("⇄ Para gönder") { showTransferDialog() }
+        button("♡ Bağış yap") { showDonationDialog() }
+        button("↻ Bakiyeyi ve işlemleri yenile") { loadWallet() }
+        if (isAdmin) {
+            section("YÖNETİCİ")
+            button("Yönetici panelini aç") { showAdminPanel() }
+        }
+        section("SON İŞLEMLER")
+        if (history.isEmpty()) note("Henüz işlem kaydı bulunamadı.")
+        else history.forEach { cardBox(it) }
+        section("HESAP")
+        button("Profil ve hesap bilgileri") { showProfile() }
+        button("Çıkış yap") { logout() }
+    }
+
+    private fun showProfile() {
+        baseScreen("Profilim")
+        cardBox("Hesap bilgileri")
+        note("Firebase UID:\n" + (firebaseUid ?: "-"))
+        note("Kart UID:\n" + (cardUid ?: "-"))
+        note("Hesap türü: " + if (isAdmin) "Yönetici" else "Kullanıcı")
+        note("Bu ekran demo amaçlıdır. Hesap bilgileri Firebase'den alınır.")
+        button("Cüzdana dön") { loadWallet() }
+        button("Çıkış yap") { logout() }
+    }
+
+    private fun logout() {
+        idToken = null
+        firebaseUid = null
+        cardUid = null
+        cardDocument = null
+        currentBalance = 0.0
+        isAdmin = false
+        showLogin()
+    }
+
+    private fun showTopUpDialog() {
+        val amount = field("Tutar (TL)", numeric = true)
         val method = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
                 listOf("Nakit", "Banka havalesi", "Diğer"))
         }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 12, 40, 0)
-            addView(amountInput)
+            setPadding(32, 8, 32, 0)
+            addView(amount)
             addView(method)
         }
+        AlertDialogBuilder("Para yükleme talebi", "Talep yönetici paneline gönderilir.", layout) {
+            val value = amount.text.toString().replace(',', '.').toDoubleOrNull()
+            if (value == null || value <= 0 || value > 50000) {
+                amount.error = "1 - 50.000 TL arası tutar gir."
+            } else {
+                createTopUp(value, method.selectedItem.toString())
+            }
+        }
+    }
+
+    private fun createTopUp(amount: Double, method: String) {
+        val fields = JSONObject()
+            .put("uid", strField(cardUid ?: ""))
+            .put("authUid", strField(firebaseUid ?: ""))
+            .put("miktar", numField(amount))
+            .put("yontem", strField(method))
+            .put("durum", strField("beklemede"))
+            .put("tarih", timeField())
+        runTask({
+            createDocument("yuklemeTalepleri", fields)
+        }) { error ->
+            if (error == null) {
+                toast("Para yükleme talebin oluşturuldu.")
+                loadWallet()
+            } else toast("Talep oluşturulamadı: " + error.message)
+        }
+    }
+
+    private fun showTransferDialog() {
+        val recipient = field("Alıcının kart UID'si")
+        val amount = field("Tutar (TL)", numeric = true)
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 8, 32, 0)
+            addView(recipient)
+            addView(amount)
+        }
+        AlertDialogBuilder("Para gönder", "Demo transferi: alıcının kart UID'sini gir.", layout) {
+            val value = amount.text.toString().replace(',', '.').toDoubleOrNull()
+            val target = recipient.text.toString().trim()
+            if (target.isBlank() || value == null || value <= 0) {
+                toast("Alıcı ve geçerli tutar gerekli.")
+            } else {
+                transfer(target, value)
+            }
+        }
+    }
+
+    private fun transfer(targetUid: String, amount: Double) {
+        runTask({
+            val token = idToken ?: error("Oturum bulunamadı")
+            if (targetUid == cardUid) error("Kendine para gönderemezsin.")
+            if (amount > currentBalance) error("Yetersiz bakiye.")
+            val targetDoc = queryDocs(query("kartlar", "uid", targetUid, 1), token).firstOrNull()
+                ?: error("Alıcı kartı bulunamadı.")
+            val targetBalance = numberValue(targetDoc.optJSONObject("fields") ?: JSONObject(), "bakiye")
+            val ownName = cardDocument ?: error("Kart belgesi bulunamadı.")
+            val targetName = targetDoc.optString("name")
+            updateBalance(ownName, currentBalance - amount, token)
+            updateBalance(targetName, targetBalance + amount, token)
+            addTransaction(cardUid!!, "Giden transfer", amount, "Alıcı: " + targetUid, currentBalance - amount, token)
+            addTransaction(targetUid, "Gelen transfer", amount, "Gönderen: " + cardUid, targetBalance + amount, token)
+        }) { error ->
+            if (error == null) {
+                toast("Transfer tamamlandı.")
+                loadWallet()
+            } else toast("Transfer başarısız: " + error.message)
+        }
+    }
+
+    private fun showDonationDialog() {
+        val amount = field("Bağış tutarı (TL)", numeric = true)
+        val cause = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Eğitim", "Hayvanları koruma", "Çevre", "İhtiyaç sahipleri"))
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 8, 32, 0)
+            addView(amount)
+            addView(cause)
+        }
+        AlertDialogBuilder("Bağış yap", "Bu işlem demo bağışı olarak kaydedilir.", layout) {
+            val value = amount.text.toString().replace(',', '.').toDoubleOrNull()
+            if (value == null || value <= 0) toast("Geçerli bir tutar gir.")
+            else donate(value, cause.selectedItem.toString())
+        }
+    }
+
+    private fun donate(amount: Double, cause: String) {
+        runTask({
+            val token = idToken ?: error("Oturum bulunamadı")
+            if (amount > currentBalance) error("Yetersiz bakiye.")
+            val next = currentBalance - amount
+            updateBalance(cardDocument ?: error("Kart belgesi bulunamadı."), next, token)
+            addTransaction(cardUid!!, "Bağış", amount, cause, next, token)
+            createDocument("bagislar", JSONObject()
+                .put("uid", strField(cardUid!!))
+                .put("kategori", strField(cause))
+                .put("miktar", numField(amount))
+                .put("tarih", timeField()))
+        }) { error ->
+            if (error == null) {
+                toast("Bağış demo kaydı oluşturuldu.")
+                loadWallet()
+            } else toast("Bağış yapılamadı: " + error.message)
+        }
+    }
+
+    private fun showAdminPanel() {
+        baseScreen("Yönetici paneli")
+        note("Bekleyen talepler ve kullanıcı kartları")
+        note("Veriler Firebase Firestore'dan okunuyor.")
+        button("Talepleri yenile") { showAdminPanel() }
+        button("Kullanıcıları yönet") { showUsers() }
+        button("Cüzdana dön") { loadWallet() }
+        val status = TextView(this).apply { text = "Talepler yükleniyor..."; setTextColor(Color.DKGRAY) }
+        root.addView(status)
+        thread {
+            try {
+                val token = idToken ?: error("Oturum bulunamadı")
+                val docs = queryDocs(query("yuklemeTalepleri", null, null, 100), token)
+                runOnUiThread {
+                    status.text = ""
+                    val pending = docs.filter {
+                        stringValue(it.optJSONObject("fields") ?: JSONObject(), "durum") == "beklemede"
+                    }
+                    section("BEKLEYEN TALEPLER (" + pending.size + ")")
+                    if (pending.isEmpty()) note("Bekleyen para yükleme talebi yok.")
+                    pending.forEach { doc ->
+                        val f = doc.optJSONObject("fields") ?: JSONObject()
+                        val uid = stringValue(f, "uid")
+                        val value = numberValue(f, "miktar")
+                        val method = stringValue(f, "yontem")
+                        cardBox(uid + "\n" + String.format("%.2f TL", value) + " • " + method)
+                        button("Onayla") { reviewTopUp(doc.optString("name"), true) }
+                        button("Reddet") { reviewTopUp(doc.optString("name"), false) }
+                    }
+                    section("YÖNETİCİ ARAÇLARI")
+                    button("Kullanıcıları yönet") { showUsers() }
+                    button("Cüzdana dön") { loadWallet() }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Panel yüklenemedi: " + e.message }
+            }
+        }
+    }
+
+    private fun reviewTopUp(documentName: String, approve: Boolean) {
+        runTask({
+            val token = idToken ?: error("Oturum bulunamadı")
+            val requestDoc = request(documentName, "GET", null, token)
+            val f = requestDoc.optJSONObject("fields") ?: error("Talep verisi okunamadı.")
+            if (stringValue(f, "durum") != "beklemede") error("Bu talep daha önce işlenmiş.")
+            val uid = stringValue(f, "uid")
+            val amount = numberValue(f, "miktar")
+            if (approve) {
+                val card = queryDocs(query("kartlar", "uid", uid, 1), token).firstOrNull()
+                    ?: error("Talebin kartı bulunamadı.")
+                val cf = card.optJSONObject("fields") ?: JSONObject()
+                val newBalance = numberValue(cf, "bakiye") + amount
+                updateBalance(card.optString("name"), newBalance, token)
+                addTransaction(uid, "Para yükleme", amount, "Yönetici onayladı", newBalance, token)
+            }
+            val status = if (approve) "onaylandı" else "reddedildi"
+            patchFields(documentName, JSONObject()
+                .put("durum", strField(status))
+                .put("islemTarihi", timeField())
+                .put("islemYapan", strField(firebaseUid ?: "")), listOf("durum", "islemTarihi", "islemYapan"), token)
+        }) { error ->
+            if (error == null) {
+                toast(if (approve) "Talep onaylandı, bakiye güncellendi." else "Talep reddedildi.")
+                showAdminPanel()
+            } else toast("İşlem başarısız: " + error.message)
+        }
+    }
+
+    private fun showUsers() {
+        baseScreen("Kullanıcı yönetimi")
+        note("Kart UID'si üzerinden demo bakiye düzenleme")
+        val status = TextView(this).apply { text = "Kullanıcılar yükleniyor..."; setTextColor(Color.DKGRAY) }
+        root.addView(status)
+        button("Yönetici paneline dön") { showAdminPanel() }
+        thread {
+            try {
+                val docs = queryDocs(query("kartlar", null, null, 100), idToken ?: error("Oturum yok"))
+                runOnUiThread {
+                    status.text = "Kayıtlı kart: " + docs.size
+                    docs.forEach { doc ->
+                        val f = doc.optJSONObject("fields") ?: JSONObject()
+                        val uid = stringValue(f, "uid")
+                        val balance = numberValue(f, "bakiye")
+                        cardBox(uid + "\n" + String.format("%.2f TL", balance))
+                        button("Bakiyeyi düzenle") { showAdjustDialog(uid, balance) }
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Kullanıcılar yüklenemedi: " + e.message }
+            }
+        }
+    }
+
+    private fun showAdjustDialog(uid: String, oldBalance: Double) {
+        val amount = field("Yeni bakiye (TL)", numeric = true)
+        amount.setText(oldBalance.toString())
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 8, 32, 0)
+            addView(amount)
+        }
+        AlertDialogBuilder("Bakiye düzenle", "Kart: " + uid, layout) {
+            val value = amount.text.toString().replace(',', '.').toDoubleOrNull()
+            if (value == null || value < 0) toast("Geçerli bir bakiye gir.")
+            else adjustBalance(uid, value)
+        }
+    }
+
+    private fun adjustBalance(uid: String, value: Double) {
+        runTask({
+            val token = idToken ?: error("Oturum yok")
+            val doc = queryDocs(query("kartlar", "uid", uid, 1), token).firstOrNull()
+                ?: error("Kart bulunamadı.")
+            updateBalance(doc.optString("name"), value, token)
+            addTransaction(uid, "Yönetici bakiye düzenleme", value, "Yönetici işlemi", value, token)
+        }) { error ->
+            if (error == null) {
+                toast("Bakiye güncellendi.")
+                showUsers()
+            } else toast("Bakiye güncellenemedi: " + error.message)
+        }
+    }
+
+    private fun loadHistory(token: String, uid: String): List<String> {
+        val docs = queryDocs(query("islemler", "uid", uid, 30), token)
+        return docs.map { doc ->
+            val f = doc.optJSONObject("fields") ?: JSONObject()
+            val type = stringValue(f, "islem").ifBlank { "İşlem" }
+            val amount = numberValue(f, "miktar")
+            val date = stringValue(f, "tarih")
+            type + " • " + String.format("%.2f TL", amount) + if (date.isBlank()) "" else "\n" + date
+        }
+    }
+
+    private fun query(collection: String, field: String?, value: String?, limit: Int): JSONObject {
+        val structured = JSONObject().put("from", JSONArray().put(JSONObject().put("collectionId", collection)))
+        if (field != null && value != null) {
+            structured.put("where", JSONObject().put("fieldFilter", JSONObject()
+                .put("field", JSONObject().put("fieldPath", field))
+                .put("op", "EQUAL")
+                .put("value", strField(value))))
+        }
+        structured.put("limit", limit)
+        return JSONObject().put("structuredQuery", structured)
+    }
+
+    private fun queryDocs(query: JSONObject, token: String): List<JSONObject> {
+        val arr = request(apiBase + ":runQuery", "POST", query.toString(), token).getJSONArray("array")
+        val result = mutableListOf<JSONObject>()
+        for (i in 0 until arr.length()) {
+            val doc = arr.optJSONObject(i)?.optJSONObject("document")
+            if (doc != null) result.add(doc)
+        }
+        return result
+    }
+
+    private fun createDocument(collection: String, fields: JSONObject) {
+        val id = "demo_" + System.currentTimeMillis().toString() + "_" + (0..9999).random()
+        request(apiBase + "/" + collection + "?documentId=" + id, "POST",
+            JSONObject().put("fields", fields).toString(), idToken)
+    }
+
+    private fun updateBalance(documentName: String, balance: Double, token: String) {
+        patchFields(documentName, JSONObject().put("bakiye", numField(balance)), listOf("bakiye"), token)
+    }
+
+    private fun patchFields(name: String, fields: JSONObject, masks: List<String>, token: String) {
+        val mask = masks.joinToString("&") { "updateMask.fieldPaths=" + URLEncoder.encode(it, "UTF-8") }
+        request("https://firestore.googleapis.com/v1/" + name + "?" + mask, "PATCH",
+            JSONObject().put("fields", fields).toString(), token)
+    }
+
+    private fun addTransaction(uid: String, type: String, amount: Double, description: String, balance: Double, token: String) {
+        val fields = JSONObject()
+            .put("uid", strField(uid))
+            .put("islem", strField(type))
+            .put("miktar", numField(amount))
+            .put("aciklama", strField(description))
+            .put("bakiye", numField(balance))
+            .put("tarih", timeField())
+        createDocument("islemler", fields)
+    }
+
+    private fun strField(value: String) = JSONObject().put("stringValue", value)
+    private fun numField(value: Double) = JSONObject().put("doubleValue", value)
+    private fun timeField() = JSONObject().put("timestampValue", Instant.now().toString())
+
+    private fun stringValue(fields: JSONObject, name: String): String {
+        return fields.optJSONObject(name)?.optString("stringValue") ?: ""
+    }
+
+    private fun numberValue(fields: JSONObject, name: String): Double {
+        val value = fields.optJSONObject(name) ?: return 0.0
+        return value.optDouble("doubleValue", value.optString("integerValue", "0").toDoubleOrNull() ?: 0.0)
+    }
+
+    private fun AlertDialogBuilder(title: String, message: String, content: LinearLayout, confirm: () -> Unit) {
         val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("Para yükleme talebi")
-            .setMessage("Yüklemek istediğin tutarı ve yöntemi seç. Talep yönetici onayına gönderilir.")
-            .setView(layout)
+            .setTitle(title)
+            .setMessage(message)
+            .setView(content)
             .setNegativeButton("Vazgeç", null)
-            .setPositiveButton("Talep oluştur", null)
+            .setPositiveButton("Devam", null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val amount = amountInput.text.toString().replace(',', '.').toDoubleOrNull()
-                if (amount == null || amount <= 0.0 || amount > 50000.0) {
-                    amountInput.error = "1 ile 50.000 TL arasında geçerli bir tutar gir."
-                    return@setOnClickListener
-                }
+                confirm()
                 dialog.dismiss()
-                submitTopUpRequest(amount, method.selectedItem.toString())
             }
         }
         dialog.show()
     }
 
-    private fun submitTopUpRequest(amount: Double, method: String) {
-        val token = idToken ?: run {
-            Toast.makeText(this, "Oturum bulunamadı. Tekrar giriş yap.", Toast.LENGTH_LONG).show()
-            return
-        }
-        val uid = cardUid ?: return
-        val auth = firebaseUid ?: return
-        Toast.makeText(this, "Talep gönderiliyor...", Toast.LENGTH_SHORT).show()
-        thread {
-            try {
-                val fields = JSONObject()
-                    .put("uid", JSONObject().put("stringValue", uid))
-                    .put("authUid", JSONObject().put("stringValue", auth))
-                    .put("miktar", JSONObject().put("doubleValue", amount))
-                    .put("yontem", JSONObject().put("stringValue", method))
-                    .put("durum", JSONObject().put("stringValue", "beklemede"))
-                    .put("tarih", JSONObject().put("timestampValue", java.time.Instant.now().toString()))
-                val body = JSONObject().put("fields", fields)
-                request(
-                    "https://firestore.googleapis.com/v1/projects/\${BuildConfig.FIREBASE_PROJECT_ID}/databases/(default)/documents/yuklemeTalepleri",
-                    "POST", body.toString(), token
-                )
-                runOnUiThread {
-                    Toast.makeText(this, "Talebin oluşturuldu. Yönetici onayı bekleniyor.", Toast.LENGTH_LONG).show()
-                }
-            } catch (ex: Exception) {
-                runOnUiThread {
-                    Toast.makeText(this, "Talep gönderilemedi: \${ex.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
-"""
-methods = methods.replace("\\$", "$")
-marker = '    private fun request(url: String, method: String, body: String, token: String? = null): JSONObject {'
-if marker not in s:
-    raise SystemExit("request() metodu bulunamadı")
-s = s.replace(marker, methods + marker, 1)
-src.write_text(s, encoding="utf-8")
+    private fun request(url: String, method: String, body: String?, token: String? = null): JSONObject {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.requestMethod = method
+        conn.connectTimeout = 15000
+        conn.readTimeout = 15000
+        conn.setRequestProperty("Content-Type", "application/json")
+        if (token != null) conn.setRequestProperty("Authorization", "Bearer " + token)
+        if (body != null) {
+            conn.doOutput = true
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+        conn.disconnect()
+        if (code !in 200..299) {
+            val message = try { JSONObject(text).optJSONObject("error")?.optString("message") ?: text } catch (_: Exception) { text }
+            throw Exception("HTTP " + code + ": " + message)
+        }
+        return if (text.trim().startsWith("[")) JSONObject().put("array", JSONArray(text)) else if (text.isBlank()) JSONObject() else JSONObject(text)
+    }
+}
+'''
+target = Path("app/src/main/java/com/ahmo18/mobilcuzdan/MainActivity.kt")
+target.parent.mkdir(parents=True, exist_ok=True)
+target.write_text(source, encoding="utf-8")
 
 gradle = Path("app/build.gradle.kts")
 g = gradle.read_text(encoding="utf-8")
-g = g.replace("versionCode = 1", "versionCode = 2").replace('versionName = "1.0"', 'versionName = "1.1"')
+import re
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 22', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "2.2"', g)
 gradle.write_text(g, encoding="utf-8")
-print("Para yükleme talebi özelliği uygulandı.")
+print("Mobil Cüzdan 2.2 kaynakları yazıldı.")
