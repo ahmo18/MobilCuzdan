@@ -17,6 +17,36 @@ import java.net.URLEncoder
 import java.time.Instant
 import kotlin.concurrent.thread
 
+
+private class ParticleGradientDrawable : android.graphics.drawable.Drawable() {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val particles = arrayOf(
+        floatArrayOf(.08f,.08f,2.2f), floatArrayOf(.22f,.16f,1.4f),
+        floatArrayOf(.81f,.10f,2.0f), floatArrayOf(.93f,.23f,1.3f),
+        floatArrayOf(.12f,.38f,1.5f), floatArrayOf(.72f,.32f,2.4f),
+        floatArrayOf(.89f,.49f,1.8f), floatArrayOf(.31f,.57f,1.2f),
+        floatArrayOf(.06f,.72f,2.0f), floatArrayOf(.64f,.68f,1.5f),
+        floatArrayOf(.84f,.81f,2.2f), floatArrayOf(.42f,.91f,1.4f),
+        floatArrayOf(.18f,.96f,1.8f), floatArrayOf(.96f,.94f,1.3f)
+    )
+    override fun draw(canvas: android.graphics.Canvas) {
+        val b = bounds
+        val h = b.height().toFloat().coerceAtLeast(1f)
+        paint.shader = android.graphics.LinearGradient(0f,0f,0f,h,
+            intArrayOf(Color.rgb(38,105,238),Color.rgb(23,58,157),Color.rgb(8,22,72)),
+            floatArrayOf(0f,.52f,1f),android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRect(b,paint)
+        paint.shader = null
+        particles.forEachIndexed { i,p ->
+            paint.color = if(i%3==0) Color.argb(105,255,255,255) else Color.argb(75,190,215,255)
+            canvas.drawCircle(b.left+b.width()*p[0],b.top+h*p[1],p[2],paint)
+        }
+    }
+    override fun setAlpha(alpha:Int) { paint.alpha=alpha }
+    override fun setColorFilter(filter:android.graphics.ColorFilter?) { paint.colorFilter=filter }
+    override fun getOpacity():Int = android.graphics.PixelFormat.OPAQUE
+}
+
 class MainActivity : Activity() {
     private var idToken: String? = null
     private var firebaseUid: String? = null
@@ -36,14 +66,23 @@ class MainActivity : Activity() {
         showLogin()
     }
 
-    private fun panel(color: Int, radius: Float = 22f): android.graphics.drawable.GradientDrawable =
-        android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius = radius }
+    private fun panel(color: Int, radius: Float = 22f): android.graphics.drawable.Drawable {
+        val outer = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.rgb(174,185,207), Color.WHITE)
+        ).apply { cornerRadius = radius }
+        val inner = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.WHITE, Color.rgb(226,232,244))
+        ).apply { cornerRadius = radius - 2f }
+        return android.graphics.drawable.LayerDrawable(arrayOf(outer, inner)).apply { setLayerInset(1, 2, 2, 2) }
+    }
 
     private fun baseScreen(title: String) {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 18, 20, 28)
-            setBackgroundColor(Color.rgb(246,243,236))
+            background = ParticleGradientDrawable()
         }
         val brand = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -107,11 +146,7 @@ class MainActivity : Activity() {
             setPadding(17, 13, 17, 13)
             setTextColor(Color.rgb(39,52,53))
             setHintTextColor(Color.rgb(142,148,139))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.rgb(255,255,252))
-                cornerRadius = 15f
-                setStroke(2, Color.rgb(218,218,205))
-            }
+            background = panel(Color.WHITE, 15f)
             elevation = 1.5f
         }
     }
@@ -359,7 +394,7 @@ class MainActivity : Activity() {
         note(if(isAdmin) "Yönetici hesabı" else "Cüzdanına genel bakış",13f)
         val balanceCard=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL; setPadding(21,20,21,20)
-            background=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,intArrayOf(Color.rgb(49,38,75),Color.rgb(111,78,160),Color.rgb(143,105,187))).apply { cornerRadius=25f }
+            background=panel(Color.WHITE,25f)
             elevation=3f
         }
         val top=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
@@ -860,7 +895,7 @@ target.parent.mkdir(parents=True, exist_ok=True)
 
 # Blue canvas, white surfaces and a proper adaptive Android launcher icon.
 source = source.replace('setBackgroundColor(Color.rgb(246,243,236))',
-                        'setBackgroundColor(Color.rgb(28,76,220))')
+                        'background = ParticleGradientDrawable()')
 source = source.replace('setColor(Color.rgb(31,43,48))', 'setColor(Color.WHITE)')
 source = source.replace('setTextColor(Color.rgb(105,111,108))', 'setTextColor(Color.rgb(238,243,255))')
 source = source.replace('setTextColor(Color.rgb(40,112,91))', 'setTextColor(Color.WHITE)')
@@ -868,7 +903,7 @@ source = source.replace('setTextColor(Color.rgb(39,52,53))', 'setTextColor(Color
 source = source.replace('setHintTextColor(Color.rgb(142,148,139))', 'setHintTextColor(Color.rgb(115,128,158))')
 source = source.replace('Color.rgb(218,218,205)', 'Color.rgb(220,228,248)')
 source = source.replace('intArrayOf(Color.rgb(20,43,54), Color.rgb(24,91,91), Color.rgb(39,130,111))',
-                        'intArrayOf(Color.WHITE, Color.WHITE, Color.WHITE)')
+                        'intArrayOf(Color.rgb(28,76,220), Color.rgb(28,76,220), Color.rgb(28,76,220))')
 source = source.replace('text = "₺"; textSize = 26f; typeface = Typeface.DEFAULT_BOLD',
                         'text = "₺"; textSize = 26f; typeface = Typeface.DEFAULT_BOLD')
 source = source.replace('setTextColor(Color.WHITE); gravity = Gravity.CENTER\n            background = panel(Color.argb(45,255,255,255),16f)',
