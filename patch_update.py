@@ -214,25 +214,100 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showWallet(history: List<String>) {
-        baseScreen(if(isAdmin) "Yönetici paneli" else "Cüzdanım")
-        if(isAdmin) cardBox("✦  YÖNETİCİ HESABI")
-        section("TOPLAM BAKİYE")
-        cardBox(String.format("%.2f ₺",currentBalance),true)
-        note("Kart numarası: "+(cardUid ?: "-"),12f)
-        section("İŞLEMLER")
-        button("⇄    Para gönder") { showTransferDialog() }
-        button("♡    Bağış yap") { showDonationDialog() }
-        button("↻    Bakiyeyi yenile") { loadWallet() }
-        if(isAdmin) { section("YÖNETİM"); button("⚙    Yönetici araçları") { showAdminPanel() } }
-        section("HAREKETLER")
-        if(history.isEmpty()) cardBox("Henüz işlem yok. İlk hareketlerin burada görünecek.")
-        else history.forEach { cardBox(it) }
-        section("HESAP")
-        button("◉    Profil ve hesap bilgileri") { showProfile() }
-        button("⇥    Çıkış yap") { logout() }
-        note("Mobil Cüzdan • 2.2",11f)
+    private var balanceHidden = false
+    private fun makeTile(icon: String, title: String, subtitle: String = "", action: () -> Unit): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(8,15,8,15); background = panel(Color.WHITE,19f); elevation = 2f
+            addView(TextView(this@MainActivity).apply { text=icon; textSize=25f; gravity=Gravity.CENTER; setTextColor(Color.rgb(103,80,164)) })
+            addView(TextView(this@MainActivity).apply { text=title; textSize=13f; typeface=Typeface.DEFAULT_BOLD; gravity=Gravity.CENTER; setTextColor(Color.rgb(45,38,56)); setPadding(0,6,0,0) })
+            if(subtitle.isNotBlank()) addView(TextView(this@MainActivity).apply { text=subtitle; textSize=10f; gravity=Gravity.CENTER; setTextColor(Color.rgb(130,123,140)); setPadding(0,3,0,0) })
+            setOnClickListener { action() }
+        }
     }
+    private fun tileRow(i1:String,t1:String,s1:String="",a1:()->Unit,i2:String,t2:String,s2:String="",a2:()->Unit) {
+        val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        row.addView(makeTile(i1,t1,s1,a1),LinearLayout.LayoutParams(0,-2,1f).apply { rightMargin=6 })
+        row.addView(makeTile(i2,t2,s2,a2),LinearLayout.LayoutParams(0,-2,1f).apply { leftMargin=6 })
+        root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=5; bottomMargin=5 })
+    }
+    private fun bottomNav() {
+        val bar=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER; setPadding(5,8,5,8); background=panel(Color.WHITE,22f); elevation=5f }
+        fun item(icon:String,label:String,action:()->Unit) {
+            bar.addView(LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(5,5,5,5)
+                addView(TextView(this@MainActivity).apply { text=icon; textSize=19f; gravity=Gravity.CENTER; setTextColor(Color.rgb(103,80,164)) })
+                addView(TextView(this@MainActivity).apply { text=label; textSize=10f; gravity=Gravity.CENTER; setTextColor(Color.rgb(92,82,108)) })
+                setOnClickListener { action() }
+            },LinearLayout.LayoutParams(0,-2,1f))
+        }
+        item("⌂","Ana sayfa") { loadWallet() }
+        item("↕","Hareketler") { showHistoryScreen() }
+        item("◉","Profil") { showProfile() }
+        if(isAdmin) item("⚙","Yönetim") { showAdminPanel() }
+        root.addView(bar,LinearLayout.LayoutParams(-1,-2).apply { topMargin=18; bottomMargin=8 })
+    }
+    private fun showWallet(history: List<String>) {
+        baseScreen("Merhaba 👋")
+        note(if(isAdmin) "Yönetici hesabı" else "Cüzdanına genel bakış",13f)
+        val balanceCard=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setPadding(21,20,21,20)
+            background=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,intArrayOf(Color.rgb(49,38,75),Color.rgb(111,78,160),Color.rgb(143,105,187))).apply { cornerRadius=25f }
+            elevation=3f
+        }
+        val top=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        top.addView(TextView(this).apply { text="TOPLAM BAKİYE"; textSize=11f; letterSpacing=.12f; typeface=Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(224,214,239)) },LinearLayout.LayoutParams(0,-2,1f))
+        top.addView(TextView(this).apply { text=if(balanceHidden) "◉" else "◎"; textSize=20f; setTextColor(Color.WHITE); setPadding(10,0,4,0); setOnClickListener { balanceHidden=!balanceHidden; showWallet(history) } })
+        balanceCard.addView(top)
+        balanceCard.addView(TextView(this).apply { text=if(balanceHidden) "•••••• ₺" else String.format("%.2f ₺",currentBalance); textSize=31f; typeface=Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); setPadding(0,12,0,5) })
+        balanceCard.addView(TextView(this).apply { text="Kart UID: "+(cardUid ?: "-"); textSize=10f; setTextColor(Color.rgb(225,216,239)) })
+        root.addView(balanceCard,LinearLayout.LayoutParams(-1,-2).apply { topMargin=10; bottomMargin=10 })
+        section("HIZLI İŞLEMLER")
+        tileRow("⇄","Para gönder","Transfer",{showTransferDialog()},"♡","Bağış yap","Destek ol",{showDonationDialog()})
+        tileRow("↻","Bakiyeyi yenile","Güncel bilgileri al",{loadWallet()},"▤","İşlem geçmişi","Tüm hareketler",{showHistoryScreen()})
+        section("HESABIN")
+        tileRow("◉","Profilim","Hesap bilgileri",{showProfile()},if(isAdmin) "⚙" else "♙",if(isAdmin) "Yönetim" else "Hesap",if(isAdmin) "Kullanıcıları yönet" else "Cüzdan bilgileri",{if(isAdmin) showAdminPanel() else showProfile()})
+        section("SON İŞLEMLER")
+        if(history.isEmpty()) cardBox("Henüz işlem yok. İlk hareketlerin burada görünecek.")
+        else {
+            history.take(4).forEach { item ->
+                val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(15,12,15,12); background=panel(Color.WHITE,16f) }
+                row.addView(TextView(this).apply { text="↕"; textSize=21f; setTextColor(Color.rgb(103,80,164)); gravity=Gravity.CENTER; background=panel(Color.rgb(244,239,250),14f); setPadding(10,8,10,8) })
+                row.addView(TextView(this).apply { text=item; textSize=13f; setTextColor(Color.rgb(54,47,64)); setPadding(12,0,0,0) },LinearLayout.LayoutParams(0,-2,1f))
+                root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=4; bottomMargin=4 })
+            }
+            button("Tüm hareketleri görüntüle  →") { showHistoryScreen() }
+        }
+        button("⇥    Oturumu kapat") { logout() }
+        bottomNav()
+        note("Mobil Cüzdan • 2.3 Demo",10f)
+    }
+    private fun showHistoryScreen() {
+        baseScreen("İşlem geçmişi")
+        note("Cüzdanındaki son hareketler",13f)
+        val status=TextView(this).apply { text="İşlemler yükleniyor..."; textSize=13f; setTextColor(Color.rgb(110,100,125)); setPadding(3,10,3,10) }
+        root.addView(status)
+        thread {
+            try {
+                val token=idToken ?: error("Oturum bulunamadı")
+                val items=loadHistory(token,cardUid ?: error("Kart bulunamadı"))
+                runOnUiThread {
+                    status.text=if(items.isEmpty()) "Henüz işlem yapılmamış." else "Son "+items.size+" işlem"
+                    items.forEach { item ->
+                        val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(15,14,15,14); background=panel(Color.WHITE,17f) }
+                        row.addView(TextView(this).apply { text="↕"; textSize=22f; setTextColor(Color.rgb(103,80,164)); setPadding(9,5,9,5); background=panel(Color.rgb(244,239,250),12f) })
+                        row.addView(TextView(this).apply { text=item; textSize=13f; setTextColor(Color.rgb(52,45,62)); setPadding(12,0,0,0) })
+                        root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=5; bottomMargin=5 })
+                    }
+                    button("←    Ana sayfaya dön") { loadWallet() }
+                    bottomNav()
+                }
+            } catch(e:Exception) {
+                runOnUiThread { status.text="Geçmiş yüklenemedi: "+e.message; button("Tekrar dene") { showHistoryScreen() }; button("←    Ana sayfaya dön") { loadWallet() } }
+            }
+        }
+    }
+
     private fun showProfile() {
         baseScreen("Profilim")
         cardBox("HESAP ÖZETİ",true)
@@ -517,7 +592,7 @@ target.write_text(source, encoding="utf-8")
 gradle = Path("app/build.gradle.kts")
 g = gradle.read_text(encoding="utf-8")
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 22', g)
-g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "2.2"', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 23', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "2.3"', g)
 gradle.write_text(g, encoding="utf-8")
-print("Mobil Cüzdan 2.2 kaynakları yazıldı.")
+print("Mobil Cüzdan 2.3 kaynakları yazıldı.")
