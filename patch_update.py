@@ -606,21 +606,61 @@ class MainActivity : Activity() {
     }
     private fun showUsers() {
         baseScreen("Kullanıcılar")
-        note("Kart UID'si üzerinden demo bakiye düzenleme")
-        val status=TextView(this).apply { text="Kullanıcılar yükleniyor..."; textSize=13f; setTextColor(Color.rgb(100,85,130)); setPadding(3,10,3,10) }
+        note("Kart UID'si veya e-posta ile ara. Bir kullanıcıya dokunarak bakiyesini düzenleyebilirsin.")
+        val search = field("Kart UID veya e-posta ara")
+        root.addView(search, LinearLayout.LayoutParams(-1,56).apply { topMargin=5; bottomMargin=8 })
+        val status=TextView(this).apply { text="Kullanıcılar yükleniyor..."; textSize=13f; setTextColor(Color.WHITE); setPadding(3,10,3,10) }
         root.addView(status)
+        val list = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        root.addView(list, LinearLayout.LayoutParams(-1,-2))
         button("←    Yönetici paneline dön") { showAdminPanel() }
         thread {
             try {
-                val docs=queryDocs(query("kartlar",null,null,100),idToken ?: error("Oturum yok"))
+                val docs=queryDocs(query("kartlar",null,null,500),idToken ?: error("Oturum yok"))
                 runOnUiThread {
-                    status.text="Kayıtlı kart: "+docs.size
-                    docs.forEach { doc ->
-                        val f=doc.optJSONObject("fields") ?: JSONObject()
-                        val uid=stringValue(f,"uid"); val balance=numberValue(f,"bakiye")
-                        cardBox(uid+"\n"+String.format("%.2f ₺",balance))
-                        button("✎    Bakiyeyi düzenle") { showAdjustDialog(uid,balance) }
+                    val render = {
+                        val term=search.text.toString().trim().lowercase()
+                        val filtered=docs.filter { doc ->
+                            val f=doc.optJSONObject("fields") ?: JSONObject()
+                            stringValue(f,"uid").lowercase().contains(term) ||
+                                stringValue(f,"email").lowercase().contains(term)
+                        }
+                        status.text=filtered.size.toString()+" / "+docs.size+" kullanıcı gösteriliyor"
+                        list.removeAllViews()
+                        filtered.forEach { doc ->
+                            val f=doc.optJSONObject("fields") ?: JSONObject()
+                            val uid=stringValue(f,"uid")
+                            val email=stringValue(f,"email").ifBlank { "E-posta kayıtlı değil" }
+                            val balance=numberValue(f,"bakiye")
+                            val row=LinearLayout(this).apply {
+                                orientation=LinearLayout.VERTICAL
+                                setPadding(16,13,16,13)
+                                background=panel(Color.WHITE,17f)
+                                elevation=2f
+                                setOnClickListener { showAdjustDialog(uid,balance) }
+                            }
+                            row.addView(TextView(this).apply {
+                                text=uid; textSize=15f; typeface=Typeface.DEFAULT_BOLD
+                                setTextColor(Color.rgb(28,45,83))
+                            })
+                            row.addView(TextView(this).apply {
+                                text=email; textSize=11f; setTextColor(Color.rgb(110,122,150))
+                                setPadding(0,3,0,4)
+                            })
+                            row.addView(TextView(this).apply {
+                                text=String.format("%.2f ₺",balance)+"     •     Bakiyeyi düzenle  ✎"
+                                textSize=13f; typeface=Typeface.DEFAULT_BOLD
+                                setTextColor(Color.rgb(35,105,195))
+                            })
+                            list.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=4; bottomMargin=4 })
+                        }
                     }
+                    render()
+                    search.addTextChangedListener(object : android.text.TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { render() }
+                        override fun afterTextChanged(s: android.text.Editable?) {}
+                    })
                 }
             } catch(e:Exception) { runOnUiThread { status.text="Kullanıcılar yüklenemedi: "+e.message } }
         }
