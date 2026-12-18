@@ -358,18 +358,57 @@ class MainActivity : Activity() {
         section("SON İŞLEMLER")
         if(history.isEmpty()) cardBox("Henüz işlem yok. İlk hareketlerin burada görünecek.")
         else {
-            history.take(4).forEach { item ->
-                val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(15,12,15,12); background=panel(Color.WHITE,16f) }
-                row.addView(TextView(this).apply { text="↕"; textSize=21f; setTextColor(Color.rgb(103,80,164)); gravity=Gravity.CENTER; background=panel(Color.rgb(225,245,243),14f); setPadding(10,8,10,8) })
-                row.addView(TextView(this).apply { text=item; textSize=13f; setTextColor(Color.rgb(29,57,65)); setPadding(12,0,0,0) },LinearLayout.LayoutParams(0,-2,1f))
-                root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=4; bottomMargin=4 })
-            }
+            history.take(4).forEach { item -> addTransactionCard(item, true) }
             button("Tüm hareketleri görüntüle  →") { showHistoryScreen() }
         }
         button("⇥    Oturumu kapat") { logout() }
         bottomNav()
         note("Mobil Cüzdan • 2.3 Demo",10f)
     }
+    private fun addTransactionCard(item: TransactionItem, compact: Boolean) {
+        val outgoing = item.type.contains("Giden", true) || item.type.contains("Bağış", true) || item.type.contains("azalış", true)
+        val incoming = item.type.contains("Gelen", true) || item.type.contains("artış", true)
+        val accent = when {
+            item.type.contains("Bağış", true) -> Color.rgb(210, 85, 130)
+            outgoing -> Color.rgb(215, 82, 78)
+            incoming -> Color.rgb(30, 145, 105)
+            else -> Color.rgb(45, 100, 205)
+        }
+        val icon = if (item.type.contains("Bağış", true)) "♡" else if (outgoing) "↗" else if (incoming) "↙" else "↔"
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(14, if (compact) 11 else 15, 14, if (compact) 11 else 15)
+            background = panel(Color.WHITE, 18f)
+            elevation = 2f
+        }
+        row.addView(TextView(this).apply {
+            text = icon; textSize = 22f; gravity = Gravity.CENTER
+            setTextColor(accent); background = panel(Color.rgb(239, 244, 255), 13f)
+            setPadding(11, 8, 11, 8)
+        })
+        val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(12, 0, 5, 0) }
+        details.addView(TextView(this).apply {
+            text = item.type; textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(28, 45, 83))
+        })
+        if (item.description.isNotBlank()) details.addView(TextView(this).apply {
+            text = item.description; textSize = 11f; setTextColor(Color.rgb(105, 117, 145))
+            setPadding(0, 3, 0, 0)
+        })
+        details.addView(TextView(this).apply {
+            text = item.date; textSize = 10f; setTextColor(Color.rgb(145, 153, 174))
+            setPadding(0, 4, 0, 0)
+        })
+        row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(TextView(this).apply {
+            text = (if (outgoing) "−" else if (incoming) "+" else "") + String.format("%.2f ₺", item.amount)
+            textSize = 14f; typeface = Typeface.DEFAULT_BOLD; setTextColor(accent)
+            gravity = Gravity.CENTER_VERTICAL
+        })
+        root.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 5; bottomMargin = 5 })
+    }
+
     private fun showHistoryScreen() {
         baseScreen("İşlem geçmişi")
         note("Cüzdanındaki son hareketler",13f)
@@ -381,12 +420,7 @@ class MainActivity : Activity() {
                 val items=loadHistory(token,cardUid ?: error("Kart bulunamadı"))
                 runOnUiThread {
                     status.text=if(items.isEmpty()) "Henüz işlem yapılmamış." else "Son "+items.size+" işlem"
-                    items.forEach { item ->
-                        val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(15,14,15,14); background=panel(Color.WHITE,17f) }
-                        row.addView(TextView(this).apply { text="↕"; textSize=22f; setTextColor(Color.rgb(103,80,164)); setPadding(9,5,9,5); background=panel(Color.rgb(244,239,250),12f) })
-                        row.addView(TextView(this).apply { text=item; textSize=13f; setTextColor(Color.rgb(29,57,65)); setPadding(12,0,0,0) })
-                        root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=5; bottomMargin=5 })
-                    }
+                    items.forEach { item -> addTransactionCard(item, false) }
                     button("←    Ana sayfaya dön") { loadWallet() }
                     bottomNav()
                 }
@@ -556,15 +590,19 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadHistory(token: String, uid: String): List<String> {
+    private data class TransactionItem(val type: String, val amount: Double, val description: String, val date: String)
+
+    private fun loadHistory(token: String, uid: String): List<TransactionItem> {
         val docs = queryDocs(query("islemler", "uid", uid, 30), token)
         return docs.map { doc ->
             val f = doc.optJSONObject("fields") ?: JSONObject()
             val type = stringValue(f, "islem").ifBlank { "İşlem" }
             val amount = numberValue(f, "miktar")
-            val date = stringValue(f, "tarih")
-            type + " • " + String.format("%.2f TL", amount) + if (date.isBlank()) "" else "\n" + date
-        }
+            val description = stringValue(f, "aciklama")
+            val rawDate = f.optJSONObject("tarih")?.optString("timestampValue") ?: stringValue(f, "tarih")
+            val date = if (rawDate.isBlank()) "" else rawDate.replace("T", " ").substringBefore(".").removeSuffix("Z")
+            TransactionItem(type, amount, description, date)
+        }.sortedByDescending { it.date }
     }
 
     private fun query(collection: String, field: String?, value: String?, limit: Int): JSONObject {
