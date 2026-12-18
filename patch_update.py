@@ -511,10 +511,15 @@ class MainActivity : Activity() {
             val targetBalance = numberValue(targetDoc.optJSONObject("fields") ?: JSONObject(), "bakiye")
             val ownName = cardDocument ?: error("Kart belgesi bulunamadı.")
             val targetName = targetDoc.optString("name")
-            updateBalance(ownName, currentBalance - amount, token)
-            updateBalance(targetName, targetBalance + amount, token)
-            addTransaction(cardUid!!, "Giden transfer", amount, "Alıcı: " + targetUid, currentBalance - amount, token)
-            addTransaction(targetUid, "Gelen transfer", amount, "Gönderen: " + cardUid, targetBalance + amount, token)
+            val ownNext = currentBalance - amount
+            val targetNext = targetBalance + amount
+            val timestamp = Instant.now().toString()
+            val writes = JSONArray()
+            writes.put(updateWrite(ownName, JSONObject().put("bakiye", numField(ownNext)), listOf("bakiye")))
+            writes.put(updateWrite(targetName, JSONObject().put("bakiye", numField(targetNext)), listOf("bakiye")))
+            writes.put(updateWrite(newDocumentName("islemler"), transactionFields(cardUid!!, "Giden transfer", amount, "Alıcı: " + targetUid, ownNext, timestamp)))
+            writes.put(updateWrite(newDocumentName("islemler"), transactionFields(targetUid, "Gelen transfer", amount, "Gönderen: " + cardUid, targetNext, timestamp)))
+            commitWrites(writes, token)
         }) { error ->
             if (error == null) {
                 toast("Transfer tamamlandı.")
@@ -547,13 +552,16 @@ class MainActivity : Activity() {
             val token = idToken ?: error("Oturum bulunamadı")
             if (amount > currentBalance) error("Yetersiz bakiye.")
             val next = currentBalance - amount
-            updateBalance(cardDocument ?: error("Kart belgesi bulunamadı."), next, token)
-            addTransaction(cardUid!!, "Bağış", amount, cause, next, token)
-            createDocument("bagislar", JSONObject()
+            val timestamp = Instant.now().toString()
+            val writes = JSONArray()
+            writes.put(updateWrite(cardDocument ?: error("Kart belgesi bulunamadı."), JSONObject().put("bakiye", numField(next)), listOf("bakiye")))
+            writes.put(updateWrite(newDocumentName("islemler"), transactionFields(cardUid!!, "Bağış", amount, cause + " (demo)", next, timestamp)))
+            writes.put(updateWrite(newDocumentName("bagislar"), JSONObject()
                 .put("uid", strField(cardUid!!))
                 .put("kategori", strField(cause))
                 .put("miktar", numField(amount))
-                .put("tarih", timeField()))
+                .put("tarih", JSONObject().put("timestampValue", timestamp))))
+            commitWrites(writes, token)
         }) { error ->
             if (error == null) {
                 toast("Bağış demo kaydı oluşturuldu.")
@@ -682,6 +690,31 @@ class MainActivity : Activity() {
             if (doc != null) result.add(doc)
         }
         return result
+    }
+
+    private fun newDocumentName(collection: String): String {
+        val id = "demo_" + System.currentTimeMillis().toString() + "_" + (0..999999).random()
+        return apiBase + "/" + collection + "/" + id
+    }
+
+    private fun transactionFields(uid: String, type: String, amount: Double, description: String, balance: Double, timestamp: String): JSONObject {
+        return JSONObject()
+            .put("uid", strField(uid))
+            .put("islem", strField(type))
+            .put("miktar", numField(amount))
+            .put("aciklama", strField(description))
+            .put("bakiye", numField(balance))
+            .put("tarih", JSONObject().put("timestampValue", timestamp))
+    }
+
+    private fun updateWrite(name: String, fields: JSONObject, masks: List<String> = emptyList()): JSONObject {
+        val write = JSONObject().put("update", JSONObject().put("name", name).put("fields", fields))
+        if (masks.isNotEmpty()) write.put("updateMask", JSONObject().put("fieldPaths", JSONArray(masks)))
+        return write
+    }
+
+    private fun commitWrites(writes: JSONArray, token: String) {
+        request(apiBase + ":commit", "POST", JSONObject().put("writes", writes).toString(), token)
     }
 
     private fun createDocument(collection: String, fields: JSONObject) {
