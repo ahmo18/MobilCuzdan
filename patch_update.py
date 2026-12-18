@@ -110,7 +110,15 @@ class MainActivity : Activity() {
             text = title; textSize = 25f; setTextColor(Color.rgb(31,43,48))
             typeface = Typeface.DEFAULT_BOLD; setPadding(2,0,0,10)
         })
-        setContentView(ScrollView(this).apply { isFillViewport = true; background = ParticleGradientDrawable(); addView(root) })
+        window.setBackgroundDrawable(ParticleGradientDrawable())
+        window.decorView.background = ParticleGradientDrawable()
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.TRANSPARENT)
+            background = ParticleGradientDrawable()
+            overScrollMode = ScrollView.OVER_SCROLL_NEVER
+            addView(root)
+        })
     }
     private fun section(title: String) {
         root.addView(TextView(this).apply {
@@ -151,6 +159,8 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(39,52,53))
             setHintTextColor(Color.rgb(142,148,139))
             background = panel(Color.WHITE, 15f)
+            backgroundTintList = null
+            backgroundTintMode = android.graphics.PorterDuff.Mode.CLEAR
             elevation = 1.5f
         }
     }
