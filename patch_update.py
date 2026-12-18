@@ -85,6 +85,7 @@ methods = r"""
     }
 
 """
+methods = methods.replace("\\$", "$")
 marker = '    private fun request(url: String, method: String, body: String, token: String? = null): JSONObject {'
 if marker not in s:
     raise SystemExit("request() metodu bulunamadı")
