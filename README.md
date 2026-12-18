@@ -19,3 +19,5 @@ GitHub Actions, `main` dalına push yapıldığında veya Actions sekmesinden el
 
 ## Güvenlik
 Mevcut Firestore kuralları tüm oturum açmış kullanıcılara genel okuma/yazma izni veriyorsa uygulama gerçek para veya kişisel veri için kullanılmamalıdır. Gerçek para yükleme, transfer ve bağış işlemleri güvenilir sunucu tarafı doğrulaması ve kullanıcı bazlı Firestore Rules tamamlanmadan açılmamalıdır.
+
+Para yükleme talebi ekranında 1–50.000 TL arası tutar girilebilir; yöntem olarak nakit, banka havalesi veya diğer seçilebilir. Talepler `beklemede` durumuyla kaydedilir.
