@@ -908,7 +908,7 @@ if manifest.exists():
     m = manifest.read_text(encoding="utf-8")
     import re
     m = re.sub(r'android:(?:roundIcon|icon)="[^"]+"', '', m)
-    m = re.sub(r'(<application\\b)', r'\\1 android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"', m, count=1)
+    m = re.sub(r'(<application\b)', r'\1 android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"', m, count=1)
     manifest.write_text(m, encoding="utf-8")
 
 gradle = Path("app/build.gradle.kts")
