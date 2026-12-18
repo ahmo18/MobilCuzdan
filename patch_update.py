@@ -20,6 +20,7 @@ import kotlin.concurrent.thread
 class MainActivity : Activity() {
     private var idToken: String? = null
     private var firebaseUid: String? = null
+    private var accountEmail: String? = null
     private var cardUid: String? = null
     private var cardDocument: String? = null
     private var currentBalance = 0.0
@@ -150,7 +151,7 @@ class MainActivity : Activity() {
             status.setTextColor(Color.rgb(0,125,135)); status.text="Hesabın kontrol ediliyor..."
             thread {
                 try {
-                    val result=firebaseLogin(e,p); idToken=result.getString("idToken")
+                    val result=firebaseLogin(e,p); idToken=result.getString("idToken"); accountEmail=e
                     firebaseUid=authUid(idToken!!)
                     runOnUiThread { loadWallet() }
                 } catch(ex:Exception) { runOnUiThread { status.text="Giriş başarısız: "+ex.message } }
@@ -225,6 +226,7 @@ class MainActivity : Activity() {
                         documentName=created.optString("name",apiBase+"/kartlar/"+documentId)
                     }
                     idToken=token
+                    accountEmail=e
                     firebaseUid=auth
                     cardUid=newCardUid
                     cardDocument=documentName
@@ -433,16 +435,19 @@ class MainActivity : Activity() {
     private fun showProfile() {
         baseScreen("Profilim")
         cardBox("HESAP ÖZETİ",true)
-        section("FIREBASE KULLANICI KİMLİĞİ"); cardBox(firebaseUid ?: "-")
+        section("E-POSTA"); cardBox(accountEmail ?: "-")
         section("KART KİMLİĞİ"); cardBox(cardUid ?: "-")
+        section("GÜNCEL BAKİYE"); cardBox(String.format("%.2f ₺", currentBalance))
         section("HESAP TÜRÜ"); cardBox(if(isAdmin) "Yönetici" else "Standart kullanıcı")
-        note("Bu ekran demo amaçlıdır. Hesap bilgileri Firebase'den alınır.")
+        note("Firebase kullanıcı kimliği: " + (firebaseUid ?: "-"), 10f)
+        note("Hesap bilgileri Firebase'den alınır.")
         button("←    Cüzdana dön") { loadWallet() }
         button("⇥    Çıkış yap") { logout() }
     }
     private fun logout() {
         idToken = null
         firebaseUid = null
+        accountEmail = null
         cardUid = null
         cardDocument = null
         currentBalance = 0.0
@@ -533,11 +538,37 @@ class MainActivity : Activity() {
 
     private fun showAdminPanel() {
         baseScreen("Yönetim")
-        cardBox("Yönetici araçları",true)
-        note("Kullanıcı kartlarını görüntüle ve demo bakiyelerini düzenle.")
-        section("KULLANICI İŞLEMLERİ")
-        button("♙    Kullanıcıları yönet") { showUsers() }
-        button("←    Cüzdana dön") { loadWallet() }
+        cardBox("Yönetici paneli",true)
+        val status = TextView(this).apply { text="Sistem istatistikleri yükleniyor..."; textSize=12f; setTextColor(Color.WHITE); setPadding(3,10,3,10) }
+        root.addView(status)
+        thread {
+            try {
+                val token=idToken ?: error("Oturum yok")
+                val cards=queryDocs(query("kartlar",null,null,500),token)
+                val tx=queryDocs(query("islemler",null,null,500),token)
+                val total=cards.sumOf { numberValue(it.optJSONObject("fields") ?: JSONObject(),"bakiye") }
+                val donations=tx.filter { stringValue(it.optJSONObject("fields") ?: JSONObject(),"islem").contains("Bağış",true) }
+                    .sumOf { numberValue(it.optJSONObject("fields") ?: JSONObject(),"miktar") }
+                runOnUiThread {
+                    status.text="Güncel sistem özeti"
+                    section("SİSTEM İSTATİSTİKLERİ")
+                    cardBox("Kayıtlı kart\n"+cards.size)
+                    cardBox("Toplam cüzdan bakiyesi\n"+String.format("%.2f ₺",total))
+                    cardBox("Kaydedilen işlem\n"+tx.size)
+                    cardBox("Demo bağış toplamı\n"+String.format("%.2f ₺",donations))
+                    section("YÖNETİM ARAÇLARI")
+                    button("♙    Kullanıcıları yönet") { showUsers() }
+                    button("↻    Yenile") { showAdminPanel() }
+                    button("←    Cüzdana dön") { loadWallet() }
+                }
+            } catch(e:Exception) {
+                runOnUiThread {
+                    status.text="İstatistikler yüklenemedi: "+e.message
+                    button("Tekrar dene") { showAdminPanel() }
+                    button("←    Cüzdana dön") { loadWallet() }
+                }
+            }
+        }
     }
     private fun showUsers() {
         baseScreen("Kullanıcılar")
@@ -784,7 +815,7 @@ if manifest.exists():
 gradle = Path("app/build.gradle.kts")
 g = gradle.read_text(encoding="utf-8")
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 28', g)
-g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "2.8"', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 30', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.0"', g)
 gradle.write_text(g, encoding="utf-8")
-print("Mobil Cüzdan 2.6 kapsamlı arayüz yenilemesi yazıldı.")
+print("Mobil Cüzdan 3.0 teslim sürümü yazıldı.")
