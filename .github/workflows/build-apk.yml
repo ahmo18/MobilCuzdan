@@ -28,7 +28,7 @@ jobs:
 
       - name: ZIP'i aç
         run: |
-          unzip -o MobilCuzdan_GitHub_Projesi_API_Hazir.zip -d project
+          unzip -o MobilCuzdan_GitHub_Projesi_API_Hazir_JVM17.zip -d project
           cp -a project/. .
 
       - name: APK derle
