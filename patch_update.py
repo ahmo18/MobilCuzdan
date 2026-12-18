@@ -35,54 +35,67 @@ class MainActivity : Activity() {
         showLogin()
     }
 
+    private fun panel(color: Int, radius: Float = 22f): android.graphics.drawable.GradientDrawable =
+        android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius = radius }
+
     private fun baseScreen(title: String) {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22, 26, 22, 24)
-            setBackgroundColor(bg)
+            setPadding(20, 18, 20, 28)
+            setBackgroundColor(Color.rgb(245,243,250))
         }
-        val heading = TextView(this).apply {
-            text = title
-            textSize = 26f
-            setTextColor(dark)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, 12)
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(17,15,17,15)
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(53,35,82), Color.rgb(112,78,166))
+            ).apply { cornerRadius = 24f }
         }
-        root.addView(heading)
+        brand.addView(TextView(this).apply {
+            text = "₺"; textSize = 26f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = panel(Color.argb(45,255,255,255),16f); setPadding(12,5,12,5)
+        })
+        val brandText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(12,0,0,0) }
+        brandText.addView(TextView(this).apply { text = "MOBİL CÜZDAN"; textSize = 13f; letterSpacing = .12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE) })
+        brandText.addView(TextView(this).apply { text = "Dijital cüzdan deneyimi"; textSize = 11f; setTextColor(Color.rgb(225,215,240)) })
+        brand.addView(brandText)
+        root.addView(brand, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = 22 })
+        root.addView(TextView(this).apply {
+            text = title; textSize = 25f; setTextColor(Color.rgb(39,31,52))
+            typeface = Typeface.DEFAULT_BOLD; setPadding(2,0,0,10)
+        })
         setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
     }
-
     private fun section(title: String) {
         root.addView(TextView(this).apply {
-            text = title
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(purple)
-            setPadding(0, 20, 0, 6)
+            text = title; textSize = 11f; letterSpacing = .12f
+            typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(119,91,151))
+            setPadding(3,22,0,8)
         })
     }
-
     private fun note(message: String, size: Float = 14f) {
         root.addView(TextView(this).apply {
-            text = message
-            textSize = size
-            setTextColor(Color.DKGRAY)
-            setPadding(0, 6, 0, 6)
+            text = message; textSize = size; setTextColor(Color.rgb(102,96,112))
+            setPadding(3,5,3,5)
         })
     }
-
     private fun cardBox(message: String, large: Boolean = false) {
         val box = TextView(this).apply {
-            text = message
-            textSize = if (large) 29f else 15f
+            text = message; textSize = if (large) 31f else 15f
             typeface = if (large) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            setTextColor(if (large) purple else dark)
-            setPadding(18, 17, 18, 17)
-            setBackgroundColor(Color.WHITE)
+            setTextColor(if (large) Color.WHITE else Color.rgb(48,40,60))
+            setPadding(20,if (large) 25 else 17,20,if (large) 25 else 17)
+            background = if (large) android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(73,48,111),Color.rgb(128,91,180))
+            ).apply { cornerRadius = 24f } else panel(Color.WHITE,19f)
+            elevation = 2f
         }
-        root.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 7; bottomMargin = 4 })
+        root.addView(box,LinearLayout.LayoutParams(-1,-2).apply { topMargin=6; bottomMargin=7 })
     }
-
     private fun field(hint: String, numeric: Boolean = false, password: Boolean = false): EditText {
         return EditText(this).apply {
             this.hint = hint
@@ -96,13 +109,16 @@ class MainActivity : Activity() {
     }
 
     private fun button(label: String, action: () -> Unit) {
-        root.addView(Button(this).apply {
-            text = label
-            isAllCaps = false
+        val b = Button(this).apply {
+            text = label; isAllCaps = false; textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(77,55,111))
+            background = panel(Color.WHITE,17f); stateListAnimator = null
+            elevation = 1f; gravity = Gravity.CENTER_VERTICAL
+            setPadding(18,8,18,8); minHeight = 54
             setOnClickListener { action() }
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 7 })
+        }
+        root.addView(b,LinearLayout.LayoutParams(-1,-2).apply { topMargin=5; bottomMargin=5 })
     }
-
     private fun runTask(work: () -> Unit, done: (Exception?) -> Unit) {
         thread {
             var failure: Exception? = null
@@ -112,36 +128,29 @@ class MainActivity : Activity() {
     }
 
     private fun showLogin() {
-        baseScreen("Mobil Cüzdan")
-        cardBox("Cüzdanın. Kontrol sende.", true)
-        note("Firebase hesabınla giriş yap.")
+        baseScreen("Hoş geldin")
+        cardBox("Cüzdanın, tek ekranda.", true)
+        section("HESABINA GİRİŞ YAP")
+        note("Firebase hesabınla oturum aç.")
         val email = field("E-posta")
         val pass = field("Şifre", password = true)
-        root.addView(email)
-        root.addView(pass)
-        val status = TextView(this).apply { textSize = 14f; setTextColor(Color.DKGRAY) }
+        root.addView(email); root.addView(pass)
+        val status = TextView(this).apply { textSize=13f; setTextColor(Color.rgb(170,65,75)); setPadding(3,10,3,4) }
         root.addView(status)
-        button("Giriş yap") {
-            val e = email.text.toString().trim()
-            val p = pass.text.toString()
-            if (e.isBlank() || p.isBlank()) {
-                status.text = "E-posta ve şifre gerekli."
-                return@button
-            }
-            status.text = "Giriş yapılıyor..."
+        button("Giriş yap  →") {
+            val e=email.text.toString().trim(); val p=pass.text.toString()
+            if(e.isBlank() || p.isBlank()){ status.text="E-posta ve şifre gerekli."; return@button }
+            status.setTextColor(Color.rgb(100,85,130)); status.text="Hesabın kontrol ediliyor..."
             thread {
                 try {
-                    val result = firebaseLogin(e, p)
-                    idToken = result.getString("idToken")
-                    firebaseUid = authUid(idToken!!)
+                    val result=firebaseLogin(e,p); idToken=result.getString("idToken")
+                    firebaseUid=authUid(idToken!!)
                     runOnUiThread { loadWallet() }
-                } catch (ex: Exception) {
-                    runOnUiThread { status.text = "Giriş başarısız: " + ex.message }
-                }
+                } catch(ex:Exception) { runOnUiThread { status.text="Giriş başarısız: "+ex.message } }
             }
         }
+        note("Mobil Cüzdan • Demo sürümü",11f)
     }
-
     private fun firebaseLogin(email: String, password: String): JSONObject {
         val url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + BuildConfig.FIREBASE_API_KEY
         val body = JSONObject().put("email", email).put("password", password).put("returnSecureToken", true)
@@ -206,38 +215,34 @@ class MainActivity : Activity() {
     }
 
     private fun showWallet(history: List<String>) {
-        baseScreen(if (isAdmin) "Yönetici cüzdanı" else "Cüzdanım")
-        if (isAdmin) cardBox("YÖNETİCİ MODU AKTİF", false)
-        cardBox(String.format("%.2f TL", currentBalance), true)
-        note("Güncel bakiye")
-        note("Kart: " + (cardUid ?: "-"))
-        section("HIZLI İŞLEMLER")
-        button("⇄ Para gönder") { showTransferDialog() }
-        button("♡ Bağış yap") { showDonationDialog() }
-        button("↻ Bakiyeyi ve işlemleri yenile") { loadWallet() }
-        if (isAdmin) {
-            section("YÖNETİCİ")
-            button("Yönetici panelini aç") { showAdminPanel() }
-        }
-        section("SON İŞLEMLER")
-        if (history.isEmpty()) note("Henüz işlem kaydı bulunamadı.")
+        baseScreen(if(isAdmin) "Yönetici paneli" else "Cüzdanım")
+        if(isAdmin) cardBox("✦  YÖNETİCİ HESABI")
+        section("TOPLAM BAKİYE")
+        cardBox(String.format("%.2f ₺",currentBalance),true)
+        note("Kart numarası: "+(cardUid ?: "-"),12f)
+        section("İŞLEMLER")
+        button("⇄    Para gönder") { showTransferDialog() }
+        button("♡    Bağış yap") { showDonationDialog() }
+        button("↻    Bakiyeyi yenile") { loadWallet() }
+        if(isAdmin) { section("YÖNETİM"); button("⚙    Yönetici araçları") { showAdminPanel() } }
+        section("HAREKETLER")
+        if(history.isEmpty()) cardBox("Henüz işlem yok. İlk hareketlerin burada görünecek.")
         else history.forEach { cardBox(it) }
         section("HESAP")
-        button("Profil ve hesap bilgileri") { showProfile() }
-        button("Çıkış yap") { logout() }
+        button("◉    Profil ve hesap bilgileri") { showProfile() }
+        button("⇥    Çıkış yap") { logout() }
+        note("Mobil Cüzdan • 2.2",11f)
     }
-
     private fun showProfile() {
         baseScreen("Profilim")
-        cardBox("Hesap bilgileri")
-        note("Firebase UID:\n" + (firebaseUid ?: "-"))
-        note("Kart UID:\n" + (cardUid ?: "-"))
-        note("Hesap türü: " + if (isAdmin) "Yönetici" else "Kullanıcı")
+        cardBox("HESAP ÖZETİ",true)
+        section("FIREBASE KULLANICI KİMLİĞİ"); cardBox(firebaseUid ?: "-")
+        section("KART KİMLİĞİ"); cardBox(cardUid ?: "-")
+        section("HESAP TÜRÜ"); cardBox(if(isAdmin) "Yönetici" else "Standart kullanıcı")
         note("Bu ekran demo amaçlıdır. Hesap bilgileri Firebase'den alınır.")
-        button("Cüzdana dön") { loadWallet() }
-        button("Çıkış yap") { logout() }
+        button("←    Cüzdana dön") { loadWallet() }
+        button("⇥    Çıkış yap") { logout() }
     }
-
     private fun logout() {
         idToken = null
         firebaseUid = null
@@ -330,38 +335,34 @@ class MainActivity : Activity() {
     }
 
     private fun showAdminPanel() {
-        baseScreen("Yönetici paneli")
-        cardBox("YÖNETİCİ ARAÇLARI")
-        note("Kullanıcı bakiyelerini doğrudan yönetebilir ve demo işlemlerini görüntüleyebilirsin.")
-        button("Kullanıcıları yönet") { showUsers() }
-        button("Cüzdana dön") { loadWallet() }
+        baseScreen("Yönetim")
+        cardBox("Yönetici araçları",true)
+        note("Kullanıcı kartlarını görüntüle ve demo bakiyelerini düzenle.")
+        section("KULLANICI İŞLEMLERİ")
+        button("♙    Kullanıcıları yönet") { showUsers() }
+        button("←    Cüzdana dön") { loadWallet() }
     }
-
     private fun showUsers() {
-        baseScreen("Kullanıcı yönetimi")
+        baseScreen("Kullanıcılar")
         note("Kart UID'si üzerinden demo bakiye düzenleme")
-        val status = TextView(this).apply { text = "Kullanıcılar yükleniyor..."; setTextColor(Color.DKGRAY) }
+        val status=TextView(this).apply { text="Kullanıcılar yükleniyor..."; textSize=13f; setTextColor(Color.rgb(100,85,130)); setPadding(3,10,3,10) }
         root.addView(status)
-        button("Yönetici paneline dön") { showAdminPanel() }
+        button("←    Yönetici paneline dön") { showAdminPanel() }
         thread {
             try {
-                val docs = queryDocs(query("kartlar", null, null, 100), idToken ?: error("Oturum yok"))
+                val docs=queryDocs(query("kartlar",null,null,100),idToken ?: error("Oturum yok"))
                 runOnUiThread {
-                    status.text = "Kayıtlı kart: " + docs.size
+                    status.text="Kayıtlı kart: "+docs.size
                     docs.forEach { doc ->
-                        val f = doc.optJSONObject("fields") ?: JSONObject()
-                        val uid = stringValue(f, "uid")
-                        val balance = numberValue(f, "bakiye")
-                        cardBox(uid + "\n" + String.format("%.2f TL", balance))
-                        button("Bakiyeyi düzenle") { showAdjustDialog(uid, balance) }
+                        val f=doc.optJSONObject("fields") ?: JSONObject()
+                        val uid=stringValue(f,"uid"); val balance=numberValue(f,"bakiye")
+                        cardBox(uid+"\n"+String.format("%.2f ₺",balance))
+                        button("✎    Bakiyeyi düzenle") { showAdjustDialog(uid,balance) }
                     }
                 }
-            } catch (e: Exception) {
-                runOnUiThread { status.text = "Kullanıcılar yüklenemedi: " + e.message }
-            }
+            } catch(e:Exception) { runOnUiThread { status.text="Kullanıcılar yüklenemedi: "+e.message } }
         }
     }
-
     private fun showAdjustDialog(uid: String, oldBalance: Double) {
         val amount = field("Yeni bakiye (TL)", numeric = true)
         amount.setText(oldBalance.toString())
