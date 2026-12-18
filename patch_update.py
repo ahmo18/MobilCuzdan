@@ -25,9 +25,9 @@ class MainActivity : Activity() {
     private var currentBalance = 0.0
     private var isAdmin = false
     private lateinit var root: LinearLayout
-    private val purple = Color.rgb(103, 80, 164)
-    private val dark = Color.rgb(35, 30, 45)
-    private val bg = Color.rgb(247, 245, 250)
+    private val purple = Color.rgb(0, 150, 160)
+    private val dark = Color.rgb(19, 35, 48)
+    private val bg = Color.rgb(239, 248, 248)
     private val apiBase get() = "https://firestore.googleapis.com/v1/projects/" + BuildConfig.FIREBASE_PROJECT_ID + "/databases/(default)/documents"
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,7 +42,7 @@ class MainActivity : Activity() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 18, 20, 28)
-            setBackgroundColor(Color.rgb(245,243,250))
+            setBackgroundColor(Color.rgb(239,248,248))
         }
         val brand = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -50,7 +50,7 @@ class MainActivity : Activity() {
             setPadding(17,15,17,15)
             background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(53,35,82), Color.rgb(112,78,166))
+                intArrayOf(Color.rgb(15,55,70), Color.rgb(0,150,160), Color.rgb(35,190,170))
             ).apply { cornerRadius = 24f }
         }
         brand.addView(TextView(this).apply {
@@ -60,11 +60,11 @@ class MainActivity : Activity() {
         })
         val brandText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(12,0,0,0) }
         brandText.addView(TextView(this).apply { text = "MOBİL CÜZDAN"; textSize = 13f; letterSpacing = .12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE) })
-        brandText.addView(TextView(this).apply { text = "Dijital cüzdan deneyimi"; textSize = 11f; setTextColor(Color.rgb(225,215,240)) })
+        brandText.addView(TextView(this).apply { text = "Dijital cüzdan deneyimi"; textSize = 11f; setTextColor(Color.rgb(210,245,240)) })
         brand.addView(brandText)
         root.addView(brand, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = 22 })
         root.addView(TextView(this).apply {
-            text = title; textSize = 25f; setTextColor(Color.rgb(39,31,52))
+            text = title; textSize = 25f; setTextColor(Color.rgb(19,45,55))
             typeface = Typeface.DEFAULT_BOLD; setPadding(2,0,0,10)
         })
         setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
@@ -72,13 +72,13 @@ class MainActivity : Activity() {
     private fun section(title: String) {
         root.addView(TextView(this).apply {
             text = title; textSize = 11f; letterSpacing = .12f
-            typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(119,91,151))
+            typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(0,130,140))
             setPadding(3,22,0,8)
         })
     }
     private fun note(message: String, size: Float = 14f) {
         root.addView(TextView(this).apply {
-            text = message; textSize = size; setTextColor(Color.rgb(102,96,112))
+            text = message; textSize = size; setTextColor(Color.rgb(83,108,115))
             setPadding(3,5,3,5)
         })
     }
@@ -86,11 +86,11 @@ class MainActivity : Activity() {
         val box = TextView(this).apply {
             text = message; textSize = if (large) 31f else 15f
             typeface = if (large) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            setTextColor(if (large) Color.WHITE else Color.rgb(48,40,60))
+            setTextColor(if (large) Color.WHITE else Color.rgb(29,57,65))
             setPadding(20,if (large) 25 else 17,20,if (large) 25 else 17)
             background = if (large) android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(73,48,111),Color.rgb(128,91,180))
+                intArrayOf(Color.rgb(0,91,110),Color.rgb(0,155,165),Color.rgb(50,190,155))
             ).apply { cornerRadius = 24f } else panel(Color.WHITE,19f)
             elevation = 2f
         }
@@ -103,15 +103,22 @@ class MainActivity : Activity() {
             setSingleLine(true)
             if (numeric) inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             if (password) inputType = 129
-            setPadding(16, 10, 16, 10)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(purple)
+            setPadding(17, 13, 17, 13)
+            setTextColor(Color.rgb(25,55,65))
+            setHintTextColor(Color.rgb(125,155,158))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = 17f
+                setStroke(2, Color.rgb(190,225,222))
+            }
+            elevation = 1.5f
         }
     }
 
     private fun button(label: String, action: () -> Unit) {
         val b = Button(this).apply {
             text = label; isAllCaps = false; textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(77,55,111))
+            typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(0,105,120))
             background = panel(Color.WHITE,17f); stateListAnimator = null
             elevation = 1f; gravity = Gravity.CENTER_VERTICAL
             setPadding(18,8,18,8); minHeight = 54
@@ -135,12 +142,12 @@ class MainActivity : Activity() {
         val email = field("E-posta")
         val pass = field("Şifre", password = true)
         root.addView(email); root.addView(pass)
-        val status = TextView(this).apply { textSize=13f; setTextColor(Color.rgb(170,65,75)); setPadding(3,10,3,4) }
+        val status = TextView(this).apply { textSize=13f; setTextColor(Color.rgb(205,75,75)); setPadding(3,10,3,4) }
         root.addView(status)
         button("Giriş yap  →") {
             val e=email.text.toString().trim(); val p=pass.text.toString()
             if(e.isBlank() || p.isBlank()){ status.text="E-posta ve şifre gerekli."; return@button }
-            status.setTextColor(Color.rgb(100,85,130)); status.text="Hesabın kontrol ediliyor..."
+            status.setTextColor(Color.rgb(0,125,135)); status.text="Hesabın kontrol ediliyor..."
             thread {
                 try {
                     val result=firebaseLogin(e,p); idToken=result.getString("idToken")
@@ -175,7 +182,7 @@ class MainActivity : Activity() {
             if(cardId.any { it.isWhitespace() }) { status.text="RFID kart ID'sinde boşluk olamaz."; return@button }
             if(p.length < 6) { status.text="Şifre en az 6 karakter olmalı."; return@button }
             if(p != p2) { status.text="Şifreler eşleşmiyor."; return@button }
-            status.setTextColor(Color.rgb(100,85,130)); status.text="Hesap oluşturuluyor..."
+            status.setTextColor(Color.rgb(0,125,135)); status.text="Hesap oluşturuluyor..."
             thread {
                 try {
                     val account = request(
@@ -186,25 +193,41 @@ class MainActivity : Activity() {
                     val token=account.getString("idToken")
                     val auth=account.getString("localId")
                     val existing=queryDocs(query("kartlar","uid",cardId,2),token)
-                    if(existing.isNotEmpty()) {
+                    val linked=existing.firstOrNull { doc ->
+                        val savedAuth=stringValue(doc.optJSONObject("fields") ?: JSONObject(),"authUid")
+                        savedAuth.isNotBlank()
+                    }
+                    if(linked!=null) {
                         request("https://identitytoolkit.googleapis.com/v1/accounts:delete?key="+BuildConfig.FIREBASE_API_KEY,
                             "POST",JSONObject().put("idToken",token).toString())
-                        throw Exception("Bu RFID kart ID'si zaten başka bir hesaba kayıtlı.")
+                        throw Exception("Bu RFID kart ID'si zaten başka bir hesaba bağlı.")
                     }
                     val newCardUid=cardId
-                    val documentId="kart_"+newCardUid
-                    val fields=JSONObject()
-                        .put("uid",strField(newCardUid))
-                        .put("authUid",strField(auth))
-                        .put("email",strField(e))
-                        .put("bakiye",numField(0.0))
-                        .put("olusturmaTarihi",timeField())
-                    val created=request(apiBase+"/kartlar?documentId="+URLEncoder.encode(documentId,"UTF-8"),
-                        "POST",JSONObject().put("fields",fields).toString(),token)
+                    val unlinked=existing.firstOrNull()
+                    val documentName: String
+                    if(unlinked!=null) {
+                        documentName=unlinked.optString("name")
+                        if(documentName.isBlank()) error("Mevcut kart belgesi okunamadı.")
+                        val updates=JSONObject()
+                            .put("authUid",strField(auth))
+                            .put("email",strField(e))
+                        patchFields(documentName,updates,listOf("authUid","email"),token)
+                    } else {
+                        val documentId="kart_"+newCardUid
+                        val fields=JSONObject()
+                            .put("uid",strField(newCardUid))
+                            .put("authUid",strField(auth))
+                            .put("email",strField(e))
+                            .put("bakiye",numField(0.0))
+                            .put("olusturmaTarihi",timeField())
+                        val created=request(apiBase+"/kartlar?documentId="+URLEncoder.encode(documentId,"UTF-8"),
+                            "POST",JSONObject().put("fields",fields).toString(),token)
+                        documentName=created.optString("name",apiBase+"/kartlar/"+documentId)
+                    }
                     idToken=token
                     firebaseUid=auth
                     cardUid=newCardUid
-                    cardDocument=created.optString("name",apiBase+"/kartlar/"+documentId)
+                    cardDocument=documentName
                     currentBalance=0.0
                     runOnUiThread { loadWallet() }
                 } catch(ex:Exception) {
@@ -285,8 +308,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
             setPadding(8,15,8,15); background = panel(Color.WHITE,19f); elevation = 2f
             addView(TextView(this@MainActivity).apply { text=icon; textSize=25f; gravity=Gravity.CENTER; setTextColor(Color.rgb(103,80,164)) })
-            addView(TextView(this@MainActivity).apply { text=title; textSize=13f; typeface=Typeface.DEFAULT_BOLD; gravity=Gravity.CENTER; setTextColor(Color.rgb(45,38,56)); setPadding(0,6,0,0) })
-            if(subtitle.isNotBlank()) addView(TextView(this@MainActivity).apply { text=subtitle; textSize=10f; gravity=Gravity.CENTER; setTextColor(Color.rgb(130,123,140)); setPadding(0,3,0,0) })
+            addView(TextView(this@MainActivity).apply { text=title; textSize=13f; typeface=Typeface.DEFAULT_BOLD; gravity=Gravity.CENTER; setTextColor(Color.rgb(25,55,65)); setPadding(0,6,0,0) })
+            if(subtitle.isNotBlank()) addView(TextView(this@MainActivity).apply { text=subtitle; textSize=10f; gravity=Gravity.CENTER; setTextColor(Color.rgb(95,125,130)); setPadding(0,3,0,0) })
             setOnClickListener { action() }
         }
     }
@@ -302,7 +325,7 @@ class MainActivity : Activity() {
             bar.addView(LinearLayout(this).apply {
                 orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(5,5,5,5)
                 addView(TextView(this@MainActivity).apply { text=icon; textSize=19f; gravity=Gravity.CENTER; setTextColor(Color.rgb(103,80,164)) })
-                addView(TextView(this@MainActivity).apply { text=label; textSize=10f; gravity=Gravity.CENTER; setTextColor(Color.rgb(92,82,108)) })
+                addView(TextView(this@MainActivity).apply { text=label; textSize=10f; gravity=Gravity.CENTER; setTextColor(Color.rgb(65,105,110)) })
                 setOnClickListener { action() }
             },LinearLayout.LayoutParams(0,-2,1f))
         }
@@ -321,11 +344,11 @@ class MainActivity : Activity() {
             elevation=3f
         }
         val top=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-        top.addView(TextView(this).apply { text="TOPLAM BAKİYE"; textSize=11f; letterSpacing=.12f; typeface=Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(224,214,239)) },LinearLayout.LayoutParams(0,-2,1f))
+        top.addView(TextView(this).apply { text="TOPLAM BAKİYE"; textSize=11f; letterSpacing=.12f; typeface=Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(210,245,240)) },LinearLayout.LayoutParams(0,-2,1f))
         top.addView(TextView(this).apply { text=if(balanceHidden) "◉" else "◎"; textSize=20f; setTextColor(Color.WHITE); setPadding(10,0,4,0); setOnClickListener { balanceHidden=!balanceHidden; showWallet(history) } })
         balanceCard.addView(top)
         balanceCard.addView(TextView(this).apply { text=if(balanceHidden) "•••••• ₺" else String.format("%.2f ₺",currentBalance); textSize=31f; typeface=Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); setPadding(0,12,0,5) })
-        balanceCard.addView(TextView(this).apply { text="Kart UID: "+(cardUid ?: "-"); textSize=10f; setTextColor(Color.rgb(225,216,239)) })
+        balanceCard.addView(TextView(this).apply { text="Kart UID: "+(cardUid ?: "-"); textSize=10f; setTextColor(Color.rgb(215,248,240)) })
         root.addView(balanceCard,LinearLayout.LayoutParams(-1,-2).apply { topMargin=10; bottomMargin=10 })
         section("HIZLI İŞLEMLER")
         tileRow("⇄","Para gönder","Transfer",{showTransferDialog()},"♡","Bağış yap","Destek ol",{showDonationDialog()})
@@ -337,8 +360,8 @@ class MainActivity : Activity() {
         else {
             history.take(4).forEach { item ->
                 val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(15,12,15,12); background=panel(Color.WHITE,16f) }
-                row.addView(TextView(this).apply { text="↕"; textSize=21f; setTextColor(Color.rgb(103,80,164)); gravity=Gravity.CENTER; background=panel(Color.rgb(244,239,250),14f); setPadding(10,8,10,8) })
-                row.addView(TextView(this).apply { text=item; textSize=13f; setTextColor(Color.rgb(54,47,64)); setPadding(12,0,0,0) },LinearLayout.LayoutParams(0,-2,1f))
+                row.addView(TextView(this).apply { text="↕"; textSize=21f; setTextColor(Color.rgb(103,80,164)); gravity=Gravity.CENTER; background=panel(Color.rgb(225,245,243),14f); setPadding(10,8,10,8) })
+                row.addView(TextView(this).apply { text=item; textSize=13f; setTextColor(Color.rgb(29,57,65)); setPadding(12,0,0,0) },LinearLayout.LayoutParams(0,-2,1f))
                 root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=4; bottomMargin=4 })
             }
             button("Tüm hareketleri görüntüle  →") { showHistoryScreen() }
@@ -350,7 +373,7 @@ class MainActivity : Activity() {
     private fun showHistoryScreen() {
         baseScreen("İşlem geçmişi")
         note("Cüzdanındaki son hareketler",13f)
-        val status=TextView(this).apply { text="İşlemler yükleniyor..."; textSize=13f; setTextColor(Color.rgb(110,100,125)); setPadding(3,10,3,10) }
+        val status=TextView(this).apply { text="İşlemler yükleniyor..."; textSize=13f; setTextColor(Color.rgb(75,110,115)); setPadding(3,10,3,10) }
         root.addView(status)
         thread {
             try {
@@ -361,7 +384,7 @@ class MainActivity : Activity() {
                     items.forEach { item ->
                         val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(15,14,15,14); background=panel(Color.WHITE,17f) }
                         row.addView(TextView(this).apply { text="↕"; textSize=22f; setTextColor(Color.rgb(103,80,164)); setPadding(9,5,9,5); background=panel(Color.rgb(244,239,250),12f) })
-                        row.addView(TextView(this).apply { text=item; textSize=13f; setTextColor(Color.rgb(52,45,62)); setPadding(12,0,0,0) })
+                        row.addView(TextView(this).apply { text=item; textSize=13f; setTextColor(Color.rgb(29,57,65)); setPadding(12,0,0,0) })
                         root.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=5; bottomMargin=5 })
                     }
                     button("←    Ana sayfaya dön") { loadWallet() }
@@ -657,7 +680,7 @@ target.write_text(source, encoding="utf-8")
 gradle = Path("app/build.gradle.kts")
 g = gradle.read_text(encoding="utf-8")
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 24', g)
-g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "2.4"', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 25', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "2.5"', g)
 gradle.write_text(g, encoding="utf-8")
-print("Mobil Cüzdan 2.4 RFID kayıt sistemi yazıldı.")
+print("Mobil Cüzdan 2.5 RFID ve arayüz güncellemesi yazıldı.")
