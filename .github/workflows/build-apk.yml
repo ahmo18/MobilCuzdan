@@ -34,3 +34,5 @@ jobs:
         with:
           name: MobilCuzdan-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
+# 2.2 release build trigger
