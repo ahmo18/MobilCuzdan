@@ -42,7 +42,7 @@ class MainActivity : Activity() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 18, 20, 28)
-            setBackgroundColor(Color.rgb(239,248,248))
+            setBackgroundColor(Color.rgb(246,243,236))
         }
         val brand = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -50,7 +50,7 @@ class MainActivity : Activity() {
             setPadding(17,15,17,15)
             background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(15,55,70), Color.rgb(0,150,160), Color.rgb(35,190,170))
+                intArrayOf(Color.rgb(20,43,54), Color.rgb(24,91,91), Color.rgb(39,130,111))
             ).apply { cornerRadius = 24f }
         }
         brand.addView(TextView(this).apply {
@@ -60,11 +60,11 @@ class MainActivity : Activity() {
         })
         val brandText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(12,0,0,0) }
         brandText.addView(TextView(this).apply { text = "MOBİL CÜZDAN"; textSize = 13f; letterSpacing = .12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE) })
-        brandText.addView(TextView(this).apply { text = "Dijital cüzdan deneyimi"; textSize = 11f; setTextColor(Color.rgb(210,245,240)) })
+        brandText.addView(TextView(this).apply { text = "Dijital cüzdan deneyimi"; textSize = 11f; setTextColor(Color.rgb(220,239,228)) })
         brand.addView(brandText)
         root.addView(brand, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = 22 })
         root.addView(TextView(this).apply {
-            text = title; textSize = 25f; setTextColor(Color.rgb(19,45,55))
+            text = title; textSize = 25f; setTextColor(Color.rgb(31,43,48))
             typeface = Typeface.DEFAULT_BOLD; setPadding(2,0,0,10)
         })
         setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
@@ -72,13 +72,13 @@ class MainActivity : Activity() {
     private fun section(title: String) {
         root.addView(TextView(this).apply {
             text = title; textSize = 11f; letterSpacing = .12f
-            typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(0,130,140))
+            typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(40,112,91))
             setPadding(3,22,0,8)
         })
     }
     private fun note(message: String, size: Float = 14f) {
         root.addView(TextView(this).apply {
-            text = message; textSize = size; setTextColor(Color.rgb(83,108,115))
+            text = message; textSize = size; setTextColor(Color.rgb(105,111,108))
             setPadding(3,5,3,5)
         })
     }
@@ -86,11 +86,11 @@ class MainActivity : Activity() {
         val box = TextView(this).apply {
             text = message; textSize = if (large) 31f else 15f
             typeface = if (large) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            setTextColor(if (large) Color.WHITE else Color.rgb(29,57,65))
+            setTextColor(if (large) Color.WHITE else Color.rgb(39,52,53))
             setPadding(20,if (large) 25 else 17,20,if (large) 25 else 17)
             background = if (large) android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(0,91,110),Color.rgb(0,155,165),Color.rgb(50,190,155))
+                intArrayOf(Color.rgb(22,67,68),Color.rgb(38,119,91),Color.rgb(91,157,105))
             ).apply { cornerRadius = 24f } else panel(Color.WHITE,19f)
             elevation = 2f
         }
@@ -104,12 +104,12 @@ class MainActivity : Activity() {
             if (numeric) inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             if (password) inputType = 129
             setPadding(17, 13, 17, 13)
-            setTextColor(Color.rgb(25,55,65))
-            setHintTextColor(Color.rgb(125,155,158))
+            setTextColor(Color.rgb(39,52,53))
+            setHintTextColor(Color.rgb(142,148,139))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = 17f
-                setStroke(2, Color.rgb(190,225,222))
+                setColor(Color.rgb(255,255,252))
+                cornerRadius = 15f
+                setStroke(2, Color.rgb(218,218,205))
             }
             elevation = 1.5f
         }
@@ -118,10 +118,10 @@ class MainActivity : Activity() {
     private fun button(label: String, action: () -> Unit) {
         val b = Button(this).apply {
             text = label; isAllCaps = false; textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(0,105,120))
-            background = panel(Color.WHITE,17f); stateListAnimator = null
-            elevation = 1f; gravity = Gravity.CENTER_VERTICAL
-            setPadding(18,8,18,8); minHeight = 54
+            typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(255,255,255))
+            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.rgb(26,91,82),Color.rgb(54,137,99))).apply { cornerRadius = 17f }; stateListAnimator = null
+            elevation = 3f; gravity = Gravity.CENTER
+            setPadding(18,8,18,8); minHeight = 56
             setOnClickListener { action() }
         }
         root.addView(b,LinearLayout.LayoutParams(-1,-2).apply { topMargin=5; bottomMargin=5 })
@@ -141,7 +141,7 @@ class MainActivity : Activity() {
         note("Firebase hesabınla oturum aç.")
         val email = field("E-posta")
         val pass = field("Şifre", password = true)
-        root.addView(email); root.addView(pass)
+        root.addView(email, LinearLayout.LayoutParams(-1,58).apply { topMargin=7; bottomMargin=7 }); root.addView(pass, LinearLayout.LayoutParams(-1,58).apply { topMargin=7; bottomMargin=7 })
         val status = TextView(this).apply { textSize=13f; setTextColor(Color.rgb(205,75,75)); setPadding(3,10,3,4) }
         root.addView(status)
         button("Giriş yap  →") {
@@ -169,7 +169,7 @@ class MainActivity : Activity() {
         val rfid = field("RFID kart ID'si (zorunlu)")
         val pass = field("Şifre (en az 6 karakter)", password = true)
         val confirm = field("Şifreyi tekrar gir", password = true)
-        root.addView(email); root.addView(rfid); root.addView(pass); root.addView(confirm)
+        listOf(email,rfid,pass,confirm).forEach { root.addView(it, LinearLayout.LayoutParams(-1,58).apply { topMargin=7; bottomMargin=7 }) }
         val status = TextView(this).apply { textSize=13f; setTextColor(Color.rgb(170,65,75)); setPadding(3,10,3,4) }
         root.addView(status)
         button("Hesabı oluştur  →") {
@@ -680,7 +680,7 @@ target.write_text(source, encoding="utf-8")
 gradle = Path("app/build.gradle.kts")
 g = gradle.read_text(encoding="utf-8")
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 25', g)
-g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "2.5"', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 26', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "2.6"', g)
 gradle.write_text(g, encoding="utf-8")
-print("Mobil Cüzdan 2.5 RFID ve arayüz güncellemesi yazıldı.")
+print("Mobil Cüzdan 2.6 kapsamlı arayüz yenilemesi yazıldı.")
