@@ -38,3 +38,5 @@ jobs:
 # 2.2 release build trigger
 
 # Rebuild 2.2 without top-up request flow
+
+# Rebuild with refreshed 2.3 interface
