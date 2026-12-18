@@ -675,12 +675,81 @@ class MainActivity : Activity() {
 '''
 target = Path("app/src/main/java/com/ahmo18/mobilcuzdan/MainActivity.kt")
 target.parent.mkdir(parents=True, exist_ok=True)
+
+source = source.replace(
+    'setBackgroundColor(Color.rgb(246,243,236))',
+    'setBackgroundResource(R.drawable.wallet_background)'
+)
 target.write_text(source, encoding="utf-8")
+
+# Branded screen background and launcher icon inspired by the supplied artwork.
+res = Path("app/src/main/res")
+(res / "drawable").mkdir(parents=True, exist_ok=True)
+(res / "drawable" / "wallet_background.xml").write_text(r"""<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:type="linear" android:angle="315"
+                android:startColor="#F7F3FF" android:centerColor="#F5F1FA"
+                android:endColor="#EAE4FF" />
+        </shape>
+    </item>
+    <item android:gravity="top|right" android:width="210dp" android:height="210dp">
+        <shape android:shape="oval">
+            <solid android:color="#1A7548F5" />
+        </shape>
+    </item>
+    <item android:gravity="bottom|left" android:width="190dp" android:height="190dp">
+        <shape android:shape="oval">
+            <solid android:color="#14734BFF" />
+        </shape>
+    </item>
+    <item android:gravity="top|left" android:top="118dp" android:left="28dp" android:width="22dp" android:height="22dp">
+        <shape android:shape="rectangle"><corners android:radius="5dp"/><solid android:color="#16754BFF"/></shape>
+    </item>
+    <item android:gravity="right|center_vertical" android:right="25dp" android:width="34dp" android:height="34dp">
+        <shape android:shape="rectangle"><corners android:radius="7dp"/><solid android:color="#14754BFF"/></shape>
+    </item>
+</layer-list>
+""", encoding="utf-8")
+(res / "drawable" / "ic_launcher.xml").write_text(r"""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#210B68" android:pathData="M0,0h108v108h-108z"/>
+    <path android:fillColor="#6428F5" android:pathData="M0,0h108v8h-108zM0,100h108v8h-108zM0,8h8v92h-8zM100,8h8v92h-8z"/>
+    <path android:fillColor="#FFB21A" android:strokeColor="#11102B" android:strokeWidth="3"
+        android:pathData="M34,18a14,14 0,1 1,28 0a14,14 0,1 1,-28 0"/>
+    <path android:fillColor="#FF9D12" android:strokeColor="#11102B" android:strokeWidth="3"
+        android:pathData="M17,31a13,13 0,1 1,26 0a13,13 0,1 1,-26 0"/>
+    <path android:fillColor="#FFFFFF" android:strokeColor="#11102B" android:strokeWidth="3"
+        android:strokeLineJoin="round" android:pathData="M12,39h10l7,31c1,4 3,6 7,6h35c4,0 6,-2 8,-6l7,-19H28l-2,-8H12z"/>
+    <path android:fillColor="#160D35" android:pathData="M37,49h10l2,12H40zM54,49h10l-1,12H53zM70,49h8l-3,12h-7z"/>
+    <path android:fillColor="#D9C8FF" android:pathData="M34,78a6,6 0,1 1,12 0a6,6 0,1 1,-12 0M66,78a6,6 0,1 1,12 0a6,6 0,1 1,-12 0"/>
+    <path android:fillColor="#1747F5" android:strokeColor="#080D39" android:strokeWidth="2.5"
+        android:pathData="M65,69l25,-17q3,-2 5,1l9,14q2,3 -1,5L78,91q-3,2 -5,-1L64,75q-2,-3 1,-6z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M82,67q8,5 2,12l-2,-2q4,-5 -2,-8zM87,63q12,8 3,19l-2,-2q7,-9 -3,-15z"/>
+</vector>
+""", encoding="utf-8")
+
+# Ensure the manifest uses the custom launcher artwork.
+manifest = Path("app/src/main/AndroidManifest.xml")
+if manifest.exists():
+    m = manifest.read_text(encoding="utf-8")
+    import re
+    if re.search(r'android:icon="[^"]+"', m):
+        m = re.sub(r'android:icon="[^"]+"', 'android:icon="@drawable/ic_launcher"', m, count=1)
+    else:
+        m = re.sub(r'(<application\\b)', r'\\1 android:icon="@drawable/ic_launcher"', m, count=1)
+    if re.search(r'android:roundIcon="[^"]+"', m):
+        m = re.sub(r'android:roundIcon="[^"]+"', 'android:roundIcon="@drawable/ic_launcher"', m, count=1)
+    manifest.write_text(m, encoding="utf-8")
+
 
 gradle = Path("app/build.gradle.kts")
 g = gradle.read_text(encoding="utf-8")
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 26', g)
-g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "2.6"', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 27', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "2.7"', g)
 gradle.write_text(g, encoding="utf-8")
 print("Mobil Cüzdan 2.6 kapsamlı arayüz yenilemesi yazıldı.")
