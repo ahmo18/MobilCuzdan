@@ -889,15 +889,38 @@ icon = r"""<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#210B68" android:pathData="M0,0h108v108h-108z"/>
-    <path android:fillColor="#6428F5" android:pathData="M0,0h108v8h-108zM0,100h108v8h-108zM0,8h8v92h-8zM100,8h8v92h-8z"/>
-    <path android:fillColor="#FFB21A" android:strokeColor="#11102B" android:strokeWidth="3" android:pathData="M34,18a14,14 0,1 1,28 0a14,14 0,1 1,-28 0"/>
-    <path android:fillColor="#FF9D12" android:strokeColor="#11102B" android:strokeWidth="3" android:pathData="M17,31a13,13 0,1 1,26 0a13,13 0,1 1,-26 0"/>
-    <path android:fillColor="#FFFFFF" android:strokeColor="#11102B" android:strokeWidth="3" android:strokeLineJoin="round" android:pathData="M12,39h10l7,31c1,4 3,6 7,6h35c4,0 6,-2 8,-6l7,-19H28l-2,-8H12z"/>
-    <path android:fillColor="#160D35" android:pathData="M37,49h10l2,12H40zM54,49h10l-1,12H53zM70,49h8l-3,12h-7z"/>
-    <path android:fillColor="#D9C8FF" android:pathData="M34,78a6,6 0,1 1,12 0a6,6 0,1 1,-12 0M66,78a6,6 0,1 1,12 0a6,6 0,1 1,-12 0"/>
-    <path android:fillColor="#1747F5" android:strokeColor="#080D39" android:strokeWidth="2.5" android:pathData="M65,69l25,-17q3,-2 5,1l9,14q2,3 -1,5L78,91q-3,2 -5,-1L64,75q-2,-3 1,-6z"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M82,67q8,5 2,12l-2,-2q4,-5 -2,-8zM87,63q12,8 3,19l-2,-2q7,-9 -3,-15z"/>
+    <path android:fillColor="#210B68" android:strokeColor="#762BFF" android:strokeWidth="3"
+        android:pathData="M18,2H90A16,16 0,0 1,106 18V90A16,16 0,0 1,90 106H18A16,16 0,0 1,2 90V18A16,16 0,0 1,18 2Z"/>
+    <path android:fillColor="#4D16C9" android:pathData="M14,15h8v8h-8zM83,13h8v8h-8zM91,43h5v5h-5zM10,69h6v6h-6zM82,91h7v7h-7z"/>
+    <path android:fillColor="#FFB51B" android:strokeColor="#17102D" android:strokeWidth="2.4"
+        android:pathData="M43,13A14,14 0,1 1,43 41A14,14 0,1 1,43 13Z"/>
+    <path android:fillColor="#FF9F13" android:strokeColor="#D96B0C" android:strokeWidth="1.5"
+        android:pathData="M43,17A10,10 0,1 1,43 37A10,10 0,1 1,43 17Z"/>
+    <path android:fillColor="#FFB51B" android:strokeColor="#17102D" android:strokeWidth="2.4"
+        android:pathData="M63,10A15,15 0,1 1,63 40A15,15 0,1 1,63 10Z"/>
+    <path android:fillColor="#FF9F13" android:strokeColor="#D96B0C" android:strokeWidth="1.5"
+        android:pathData="M63,14A11,11 0,1 1,63 36A11,11 0,1 1,63 14Z"/>
+    <path android:fillColor="#FFB51B" android:strokeColor="#17102D" android:strokeWidth="2.4"
+        android:pathData="M82,28A13,13 0,1 1,82 54A13,13 0,1 1,82 28Z"/>
+    <path android:fillColor="#FF9F13" android:strokeColor="#D96B0C" android:strokeWidth="1.4"
+        android:pathData="M82,32A9,9 0,1 1,82 50A9,9 0,1 1,82 32Z"/>
+    <path android:fillColor="#71320A" android:pathData="M41,19h4v13h-4zM37,22h12v2h-12zM36,27h13v2h-13zM60,16h4v13h-4zM56,19h12v2h-12zM55,24h13v2h-13z"/>
+    <path android:fillColor="#FFFFFF" android:strokeColor="#100D2B" android:strokeWidth="3.2"
+        android:strokeLineJoin="round"
+        android:pathData="M10,34H23L31,68Q33,76 41,76H73Q80,76 83,68L90,49H29L27,40H10Z"/>
+    <path android:fillColor="#160D35" android:pathData="M37,52h10l2,12H40zM53,52h10l-1,12H52zM69,52h10l-3,12H67z"/>
+    <path android:fillColor="#FFFFFF" android:strokeColor="#100D2B" android:strokeWidth="2"
+        android:pathData="M35,79A7,7 0,1 1,35 93A7,7 0,1 1,35 79Z"/>
+    <path android:fillColor="#D9C8FF" android:pathData="M37,82A4,4 0,1 1,37 90A4,4 0,1 1,37 82Z"/>
+    <path android:fillColor="#FFFFFF" android:strokeColor="#100D2B" android:strokeWidth="2"
+        android:pathData="M68,79A7,7 0,1 1,68 93A7,7 0,1 1,68 79Z"/>
+    <path android:fillColor="#D9C8FF" android:pathData="M70,82A4,4 0,1 1,70 90A4,4 0,1 1,70 82Z"/>
+    <path android:fillColor="#1747F5" android:strokeColor="#080D39" android:strokeWidth="2.8"
+        android:strokeLineJoin="round"
+        android:pathData="M66,69L88,53Q92,50 95,55L103,68Q106,72 101,76L79,93Q75,96 72,91L64,77Q62,73 66,69Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M80,67C85,71 85,76 81,81L78,78C81,74 81,71 77,69Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M85,62C93,69 93,78 86,85L83,82C89,76 89,70 82,65Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M90,58C101,68 101,81 91,90L88,87C97,79 97,69 87,61Z"/>
 </vector>
 """
 (res / "drawable" / "ic_launcher.xml").write_text(icon, encoding="utf-8")
@@ -928,7 +951,7 @@ if manifest.exists():
 gradle = Path("app/build.gradle.kts")
 g = gradle.read_text(encoding="utf-8")
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 30', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 31', g)
 g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.0"', g)
 gradle.write_text(g, encoding="utf-8")
 print("Mobil Cüzdan 3.0 teslim sürümü yazıldı.")
