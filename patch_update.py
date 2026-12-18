@@ -650,4 +650,4 @@ import re
 g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 24', g)
 g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "2.4"', g)
 gradle.write_text(g, encoding="utf-8")
-print("Mobil Cüzdan 2.3 kaynakları yazıldı.")
+print("Mobil Cüzdan 2.4 kaynakları yazıldı.")
