@@ -883,70 +883,33 @@ source = source.replace('setTextColor(Color.rgb(255,255,255))\n            backg
                         'setTextColor(Color.rgb(28,76,220))\n            background = panel(Color.WHITE,17f)')
 target.write_text(source, encoding="utf-8")
 
+
+import base64
 res = Path("app/src/main/res")
-(res / "drawable").mkdir(parents=True, exist_ok=True)
-icon = r"""<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#210B68" android:strokeColor="#762BFF" android:strokeWidth="3"
-        android:pathData="M18,2H90A16,16 0,0 1,106 18V90A16,16 0,0 1,90 106H18A16,16 0,0 1,2 90V18A16,16 0,0 1,18 2Z"/>
-    <path android:fillColor="#4D16C9" android:pathData="M14,15h8v8h-8zM83,13h8v8h-8zM91,43h5v5h-5zM10,69h6v6h-6zM82,91h7v7h-7z"/>
-    <path android:fillColor="#FFB51B" android:strokeColor="#17102D" android:strokeWidth="2.4"
-        android:pathData="M43,13A14,14 0,1 1,43 41A14,14 0,1 1,43 13Z"/>
-    <path android:fillColor="#FF9F13" android:strokeColor="#D96B0C" android:strokeWidth="1.5"
-        android:pathData="M43,17A10,10 0,1 1,43 37A10,10 0,1 1,43 17Z"/>
-    <path android:fillColor="#FFB51B" android:strokeColor="#17102D" android:strokeWidth="2.4"
-        android:pathData="M63,10A15,15 0,1 1,63 40A15,15 0,1 1,63 10Z"/>
-    <path android:fillColor="#FF9F13" android:strokeColor="#D96B0C" android:strokeWidth="1.5"
-        android:pathData="M63,14A11,11 0,1 1,63 36A11,11 0,1 1,63 14Z"/>
-    <path android:fillColor="#FFB51B" android:strokeColor="#17102D" android:strokeWidth="2.4"
-        android:pathData="M82,28A13,13 0,1 1,82 54A13,13 0,1 1,82 28Z"/>
-    <path android:fillColor="#FF9F13" android:strokeColor="#D96B0C" android:strokeWidth="1.4"
-        android:pathData="M82,32A9,9 0,1 1,82 50A9,9 0,1 1,82 32Z"/>
-    <path android:fillColor="#71320A" android:pathData="M41,19h4v13h-4zM37,22h12v2h-12zM36,27h13v2h-13zM60,16h4v13h-4zM56,19h12v2h-12zM55,24h13v2h-13z"/>
-    <path android:fillColor="#FFFFFF" android:strokeColor="#100D2B" android:strokeWidth="3.2"
-        android:strokeLineJoin="round"
-        android:pathData="M10,34H23L31,68Q33,76 41,76H73Q80,76 83,68L90,49H29L27,40H10Z"/>
-    <path android:fillColor="#160D35" android:pathData="M37,52h10l2,12H40zM53,52h10l-1,12H52zM69,52h10l-3,12H67z"/>
-    <path android:fillColor="#FFFFFF" android:strokeColor="#100D2B" android:strokeWidth="2"
-        android:pathData="M35,79A7,7 0,1 1,35 93A7,7 0,1 1,35 79Z"/>
-    <path android:fillColor="#D9C8FF" android:pathData="M37,82A4,4 0,1 1,37 90A4,4 0,1 1,37 82Z"/>
-    <path android:fillColor="#FFFFFF" android:strokeColor="#100D2B" android:strokeWidth="2"
-        android:pathData="M68,79A7,7 0,1 1,68 93A7,7 0,1 1,68 79Z"/>
-    <path android:fillColor="#D9C8FF" android:pathData="M70,82A4,4 0,1 1,70 90A4,4 0,1 1,70 82Z"/>
-    <path android:fillColor="#1747F5" android:strokeColor="#080D39" android:strokeWidth="2.8"
-        android:strokeLineJoin="round"
-        android:pathData="M66,69L88,53Q92,50 95,55L103,68Q106,72 101,76L79,93Q75,96 72,91L64,77Q62,73 66,69Z"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M80,67C85,71 85,76 81,81L78,78C81,74 81,71 77,69Z"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M85,62C93,69 93,78 86,85L83,82C89,76 89,70 82,65Z"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M90,58C101,68 101,81 91,90L88,87C97,79 97,69 87,61Z"/>
-</vector>
-"""
-(res / "drawable" / "ic_launcher.xml").write_text(icon, encoding="utf-8")
-(res / "drawable" / "ic_launcher_foreground.xml").write_text(icon, encoding="utf-8")
-(res / "mipmap").mkdir(parents=True, exist_ok=True)
-(res / "mipmap" / "ic_launcher.xml").write_text(icon, encoding="utf-8")
-(res / "values").mkdir(parents=True, exist_ok=True)
-(res / "values" / "launcher_colors.xml").write_text(
-    '<resources><color name="launcher_bg">#210B68</color></resources>', encoding="utf-8")
-adaptive = res / "mipmap-anydpi-v26"
-adaptive.mkdir(parents=True, exist_ok=True)
-(adaptive / "ic_launcher.xml").write_text(r"""<?xml version="1.0" encoding="utf-8"?>
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/launcher_bg"/>
-    <foreground android:drawable="@drawable/ic_launcher_foreground"/>
-</adaptive-icon>
-""", encoding="utf-8")
+icon_data = base64.b64decode("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAcFBQYFBAcGBgYIBwcICxILCwoKCxYPEA0SGhYbGhkWGRgcICgiHB4mHhgZIzAkJiorLS4tGyIyNTEsNSgsLSz/2wBDAQcICAsJCxULCxUsHRkdLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCz/wAARCACAAIADASIAAhEBAxEB/8QAHAAAAQQDAQAAAAAAAAAAAAAABAIDBQYBBwgA/8QARxAAAQMDAQQFCAcECQQDAAAAAQIDBAAFEQYHEiExE0FRYXEUIjJTgZGhsQg2QlJzktEVlMHwFiMkNEVWYqLhGCYzRmPC0v/EABsBAAEFAQEAAAAAAAAAAAAAAAUBAgMEBgAH/8QANREAAQMCAwYFAwMDBQAAAAAAAQACAwQREiExBRNBUWFxIlKBkbGh0fAUMlMVweEjM0Nykv/aAAwDAQACEQMRAD8A5tqUtNkcuW86tQZio9N1XyFDWuAq43BuOMhJ4qPYOupi7T0rxBijciMeaAPtEdf8+NGtn0bHMNTUDwg2A8x+w4qaNoAxu0+U6bnDtqSzaoyc8i84MlVBO3Wc8SVynOPUk7o+FJEFzHpppLsVbTe+VJIzjhR2Q1eHTC0cBkB6BOc956BLQZriQpLzpB/+Q/rSVOyUKKVPOAj/AFmno8hpDCUqVgjupl5QW+pSTkGukaxsTXMeS42uL9E06arHTv8ArnPzGvdO/wCuc/MaTy50fZ7DedQuFFmtMy4bvAqYaKkp8VchVGWpbA3FK+w6lNuUF07/AK5z8xrIfe9c5+Y1ZZOzDXURgvO6XmlAGT0e64fckk1WFpU08tl1tbTzZwttxJSpJ7CDUUG0Iag2hlDuxSnENUvp3vXOfmNe6d/1zn5jSRTrLCns7pAx20SjEjzhaSSuFylNz5bRymQvwJyPjRJmxbgkNXGOnPIOoGCKFdjqZSCog5OOFM4qYyTRf6cmY4g5j2Tw9zckzdLQ5byHEK6WOv0XB8jUdVlt0lKcxJA34z3mkH7JNQtzgqt89bB4pHFJ7R1UA2nQMjaKmAeA5EeU/Y8E17BbG3RSdn/slkmSxwcWejSf58fhQHVR7XDSrfe9/E0DRGUYIYYxpgB9TmVz9GjophPIUzN/ux8RQglPY9P4Vhb7jid1SsjwopLXxPjLADmPzilLwQkAUqpnSuj77rS4KiWSH03R46V9w7rTOeW8rt7hk91bKb2ARo7fR3bW0ZiQRxbZYBCfapQPwFY+r23RUTsErs+QzSxxPk/YLqI2TbNImqEuaj1ESiwxFEIayU+UqTzJI47g5cOJPDqNbuFxfMREa1tNWa2NDDTbTSQrd7cck+AGapX7F1no7TUaLG8j1TpyDhRRCb6KSlCST6IJC+eSASTRcvWDE7TbFwszzTqZRKPPbWtSfNORup47w78AV5ftarqq6XeXu0nK2g+x7jsjlBDE0G+b+RVgt9yfnRky7fepDzZJAUsBSSQcHgQKj9W6UtO0S1OQrjHbhagZQVRZzY9LHaeZTnmk8s5FVXSapEK3RbjNkLYtbBV5zkjCMkkcG0jjxPNR8BV3feAXDkNnKkvI3T2hXA+8GhRklopsUTtND+fVX5Kdk7cLguWH40iBNkQpjZakxXFMuoP2VJODT0V1DQVvHGcdVWnbAy1H2r3ItYHTNsuLA+8UDPyzVOFe87Er3VFLFVcSAfcLKOGBxHJEyHUPISlGSre5YpksuJTlTagB14rDZAdSTwAIo115tTKglYJIrQANqQ6SQ2K792ZQGKIvifKbPElnitB6NR/nw+NNbtETB/2s53Oj51VfHippmHTCT6jMJWaOHRMN/Vdv8X+Jq3bNtkt52lJlyIcuPAgRFhpUh5JWVOYzupSOeBgniOYqotfVhv8AF/iavmyzbDJ2cW+bbXLaqfCkveUJ6J0NrbXgJPMEEEAeGKFbQx7qHB5G/Cjk4dlcP+le7/5qh/ui/wD9Vr/XeyXUGhbzboUp6PLj3RwMx5bIITv5AKVA8UnjnvHga3hofb5G1lqyPY/2ZKgOyErU2t15K0qKRvbuABzANWPbjYVX7ZTPejAmXaym5RyBxBb4q/2FVAnyTMyxZpg1zUJCtsbTNliaXshLEdlsLkPo4LcJ68/eVzJ6hgCoufdotlvUeCuIjoHmVLKkIK3CoHgnA4nPaaRpq9Ju9vYuGf75HbcHcQMFPsOag9QwGYV7jXCQnyhh+QrpGWkHeKSnkTnKiezl1V5C1pkmc2c55+/3W4ZEIowI9FdokpyI0i423eZUtAWpocEuJ54IHDPeOuqZfmU6d2gx5Vtw3bdVsr32xwSiSE53sdW8CM9+amrJIlt2+RJnAsoWreZjcAGGwMJTgcqrm0RmVPf0bp+FIEa4lxcjpd3PQJSnioj3+6n0oO+3Lj4SDflkCb+hAUFS3Bhlt4gR3PRG23SkoR4rF0nJehRTvtx2kkJJznKiefOrKZTGVT5LqWrfBBeceVwSSB1dw+eBUIzs0070OJeotST3yPOfTKUBnuAGMe+onV+z2/Gwoftt9m6msUJYdkWt9QTIUhPHgoDK8c9045cM1NuWVcgbvfpbvbhc9bKOSrdGwndkdT/dC6asdp1vJu+o9S2ZyW1dH96NhZS4yykbqCMEHOB8BVV2ibMHNHRWr3aZS7jp+Qvc6RXFyMo8krxzB5Z4ceBA4Zu7Gp2JSbS5YwVR9xRCBnC8pwAUJ4+byx2j21ZpCWrpY7raZG6qPcIThWnqS4B6Q7DnHtSKJUm16nZ1QJMwzTDfQDK3oAoajZ7HxYo9Rx5rmcGlpoaOoqZQT2UQmvcIXhwDuazYS6emfVh38UfMUxT8z6ru/ij5irjv9ib/AKO+FKzj2KHa+rDf4v60IDRbX1Zb/F/iaxGabW1lSQTmqZiMoha3+NvwmOF7dk9Yby5p/UtsvLRO9BkoeIHWkHzh7RkV3fBXHulmCTuvR3kFJB4haFDh70muAHUgqWnqyRXX2wfUf7c2b25K17z0ZsxHOOTvN8B/sKaz1dHnf8yURUSn6OFuiJCLbq/UUNtJJQgOpKU+AAFeVsIviP7ttKuqD1dNHDn/AN61PtnueqNJbWbqxC1Bd40WSUzGEtzHEpCVjJAAOAAoKHsq4fRw13fb3q26Wm93mbcUqhh9kSni5ulKwDjPLIX8KFPpY3jE5oPoE9s0jcg4+6nnNjOvGlpUztDZf3DkB+3jGe/iajXdjG0kX929DUdimzXGgzvvtLThA47oARgceeKi9t+0nWuj9prsGz316JCXGZebZDTakjIIPpJJ5pNY2ObWtdat2lW+z3W7olQFodceSYraSQlskeclII87FQ/0+Cxdu25jkNPZP/UzXBxnLqrEnSm2SEndDWl5aRy3XFpPxxWERdsEJ8PDSFrfI4K6CelO8Oziuitt21++7P8AUVsttkTCUXoxkPeUNFZ4rKU4woY9E0jY1te1VtE1NKg3OFbG4MSMXnHY7a0q3ioBI4qI48fdVV2xqNwxGIfHwn/rZ/OVQW9KbSLVdp0pnQ0qOzJkLkJajPtudCVjCwkgngersr14v9801pOc2/ou9WsqjmO3Ifby03vcCpSsc+J9uKvO0b6QLujNcS7DCs0a4Nw0oDrrj6kHpCneIGARwBA8c1Na11qpvYdKvF4gNw5Nyg9GIRXvgLdBCUkkDOEnePDhg9lPfsimlIc9mluJ4c881IyvnYwxh2XYLk1obqEgcsUQ0f61HiKkbDpO53qIJKA3CtyOC50olLfgkc1nuFLvumpFjjNTW5rNyt7i+iMhpJQW19iknl3Gt1DLgaHhpwi2fD3Q0VMQfu8WabeWksrwoHI7aYmfVZ38UfMUMk0VM+qjv4o+Yo1PUb+GVxFvA74V9rsV+xQzX1Yb/FPzNDstF1RSFYwM0Q19WW/xT/Gmoy0tuEq5YxQ4tadwH6YG/CidqOyUuIW2ysrBx3VuL6NuofIr9c7M4vCHQmY2O8HcX8FJPsrUTr7a2lJBOSOypTQd5/o9tAs9wUopZD4ZeP8AoX5pz4Zz7Kq7RiiFt3omOAByXV+0mHs7YZjXfXcKKtO95KzIdacWRzUE+Zxx6R41X9DztjDGq450i5CavMhKmWg2H0qUCMlIC/N5Cpfafp97WuyWfAitF+ehKXo6E81Otq5DvI3h7a590Ns713Ydf2K5u6YuTbMWc0txam+CUbw3iePYTWbwZEEphC31tKsWy+deIkvXLsdic4x0bC3JTjRU2lRPJJwcFR99M7OtMbL4GoHrjoqWzKntMFCw3NW9uIURk7p5cgM1WvpE6Pveqf2A/Y7ZJuC43TtuhhO8Ug7hST7jTf0eNHXrSy79JvlskW9cgMtNB9O6VAFRUR3cU12Hw6ruKsG0DSuzHVWqlyNS6hZi3RhpMdbQuSGSgDJAKTnB87Ptqc2d6L0tou3SpGmJS5ka4qSpUhchLyVBGQAlSQBgEn21zdtE0ZrC4a01DfXtPT0RHJbz4eU15gbBOFZ7N0A1b4+sLk/o222SyvrsNgiR0smcUf2qYftllH2QVFR3j28xyqxDTvlIYwXPJRySsiGJ5sE5rvSWiYOtnX2JF41HqOXJMpVracbUlSireIdVu+Yjq4nOPfQF9lu3a5C4aslNXmc0SWLZHOIMPuOP/Irt+JNACY1CiOQrSx5FGcOXVb289IPa45zPhyoEkJFbCh2C1ln1OfTh680BqNoPl8MeQ+qJlzZd4mMiTITkqDbYUQhtsE4AA5JAqWu+nJuk5jtn1FHCrfcm90uNK323E9TiFdqTg9vwqf0RHiW3TkvUwVFujUciPdrbIYBKI61YC0KPM9fsI6qsl+szX9G9V6TUtT8eyst3a0uLOVNNKBJbyeOBhQHcau1FYzH+nw+DQ5dQMu1wdLEG4OSbHT3Zfjw/PT0K5ruNufsl2ftsk7y2TlCxycQfRUPEU7L46Rd/GHzFT96i/tmzJ3eM6AkqZPW431o9nMVX3VBzRTixyLw+Yoc+F1K2aB/kdY8xb+3FaKgn30ZvqAbodn6st/in5mhRRTH1Yb/FPzNMNNlxW6nGe+oJGlzIQPI34Vh/DsFgCkuo3m1Dr6qfWytoAqxgnHA0nrpj4SLseEyy6/2Zaj/pDoS2TlLCnHWUhzucT5i/inPtqizfpJ2uDPkRHtNz0ux3FNLBkNghSSQerurX2yfaRL0o6/ZVWqZd4bqi823CRvvNKON7zetJwOzB8avUvb5pqPKcZlWG6tyEnC0vQ2QsHvyc++s+9oxWJzSXST9Juzn/ANdnfvDf6Uk/SatH+Xp37w3+lIO3/SZ/wa4fujH60g7e9KH/AAaf+6MfrXBnVd6qI1ht5tuptJXKztWaZHXMYU0lxT6CEk454HLhVRtNzFztjLhV57aA0pP3d0YAHditgr286SI42adjvis/rVC1hd4rupU6httmuduhXFIEjyqL0TSnOpaCOByOY8e2i+yqttJUAvIs7I/dUK6n30eWoTrr6Wk8eKjyFDdMVHJNCFZWreUck9dKSuty5+IoKIcIVjteqJFqsVztDbDK410LQkKOQ5uIVndSeoHiOVWy5bSoVyj6rkIivsTrwwzBitcFJaYSCFZUOvir3itZLebYZL0hxLTQ+0rr8B11CTL4/KBbgpMdk8C6fTV4dlDKs0sRxSC7jnYanT6eEZlW4I5XeFun591LTbyxa1YB6WVjzWk8cHv7KiVoUjQzu96RfBPvFBNMJb4gZJ5k8zUnLGNFPfjD5iqE80tSyWWXKzHAAcL9eJyR2ipxCHW1sUDCPS6bWkc2nMnw/k00w4G3N4jPDFIsEpDclcZ0/wBXIG77eqnXmFR31NLHFPX2jtqnBJvaaGdmrRhPQjT3CmObQ4Jx14OpACSMHNMOHdbUocwK8reCTujjQyt4nzs+2m1FQ4m7tUwldjbGrHbNPbLbO7AQ35TcYyJkp9I89xa+OCeeE+iB3eNU36SNqtsnSMW8rQhF0jSUNIcA89xtWcoJ6wMZHZx7a1VorbDetHWhFpXFRcoLJJYSpwtuMgnJSFDOU5JOCOs1D632g3bXUlny1KI0OOSpqM2oqG8ftKJ4qPV3VnWQ27pnBV9PjSsjt+NC5rORRgT24JbrauwCwWu+7SXnro22+m2RDJYZcAKVOb6UhRB57u9nxx2V07foMO+WWXa7m2HoUpstuoUeo9Y7COYPUQK4g05qO5aUvzN3tTqUSGgUlKxlDiDwKFDrBrYN42/X24WtcaFbWYD607pkdMpzc70pIAB7M5xQuSPHIXO4pO6qA6ODd59n8pS8YMhxhDqiE9IlKiAfhTcu8R4iujjgS5HcfMT4nrquFIXxX56ickniSacbQocG0n2Cj0O0qhsQiGvPU2+L9c1V/StLsR0RDhemPdNLdLy+ofZT3AUXEYQ8pQVngOqswo6XknpAQQByNOvNCOU9GpQ3ufGitNS4GidwuDrfU8M0QZGGi4GSbfZS04EpzjGeNPXVXk+jm0HgX3sjw4n+FJjR3ZspDSSSpXMnqHbQmrJyHpzcJg/1MRO5w+91+7AHvqDaUrIaaR4yxeEDvr9FMPCxz/RQAJByOBqxwpjV3YTHkLDctAwhZ+3VcrwODkVjqCvfRvJAu06jn/kcCqjH4eyn3o7sZzcdQUnqPUaRimomopDLYakoTKa7F8/fRqbnZXuK2X2D2J4itRFVUcwuyTD0dl9dCpgGu/afdMbo7B7q90afuj3USJlh9bI91KE2w+ukflNTg0/GVn/oJ27HMe6GDSPup91e6JH3E+6ixOsHrpP5f+KyJ2nvXSfy/wDFPD6X+RnuEu7HmHuhOiR91PurPRp+6PdRYnad9dJ/Kf0rPl2nPXSvyn9KdvaUf8jfcJd2PMPdCBIHUKzu0V5dpz10r8p/SveXac9dK/Kf0p2+pv5W+4S7seYe6YacW0Tu449op9pqTcHAhtG+R1gYA8TWFXjT7Ay2xIkK7FcB86AnarlyGixEbRCZ5Yb9L3/pUcu1KaBmEyYujc/rou8DB4nX6BSlyuTFgiriRHA7PcGFuDk3/wA93tqnEkkknJNeJJOTxNerG19fJWvxOyA0HL/PMqtLKZDyA0C//9k=")
+for density in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
+    folder = res / ("mipmap-" + density)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "ic_launcher.jpg").write_bytes(icon_data)
+
+# Eski vektör/adaptive ikonları kaldır: ikon, kitaplıktaki orijinal gradientli raster görsel.
+for old in (
+    res / "drawable" / "ic_launcher.xml",
+    res / "drawable" / "ic_launcher_foreground.xml",
+    res / "mipmap" / "ic_launcher.xml",
+    res / "mipmap-anydpi-v26" / "ic_launcher.xml",
+    res / "values" / "launcher_colors.xml",
+):
+    if old.exists():
+        old.unlink()
 
 manifest = Path("app/src/main/AndroidManifest.xml")
 if manifest.exists():
     m = manifest.read_text(encoding="utf-8")
     import re
     m = re.sub(r'android:(?:roundIcon|icon)="[^"]+"', '', m)
-    m = re.sub(r'(<application\b)', r'\1 android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"', m, count=1)
+    m = re.sub(r'(<application\\b)', r'\\1 android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"', m, count=1)
     manifest.write_text(m, encoding="utf-8")
-
 
 gradle = Path("app/build.gradle.kts")
 g = gradle.read_text(encoding="utf-8")
