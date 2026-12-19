@@ -1044,8 +1044,15 @@ if manifest.exists():
     import re
     m = re.sub(r'android:(?:roundIcon|icon)="[^"]+"', '', m)
     m = re.sub(r'(<application\b)', r'\1 android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"', m, count=1)
-    # Keep the ZXing library's own CaptureActivity declaration and intent filter.
+    # Explicitly register ZXing CaptureActivity with its own required theme.
+    # The app-wide Material theme is not suitable for the scanner screen.
     m = re.sub(r'\s*<activity[^>]*com\.journeyapps\.barcodescanner\.CaptureActivity[^>]*/>', '', m)
+    scanner_activity = ('\n        <activity android:name="com.journeyapps.barcodescanner.CaptureActivity" '
+        'android:screenOrientation="fullSensor" android:stateNotNeeded="true" '
+        'android:exported="false" android:theme="@style/zxing_CaptureTheme" '
+        'android:windowSoftInputMode="stateAlwaysHidden" />')
+    m = m.replace('<application', '<application', 1)
+    m = m.replace('</application>', scanner_activity + '\n    </application>', 1)
 
     if 'android.permission.CAMERA' not in m:
         m = m.replace('>', '>\n    <uses-permission android:name="android.permission.CAMERA" />', 1)
