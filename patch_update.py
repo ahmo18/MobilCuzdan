@@ -508,7 +508,7 @@ class MainActivity : Activity() {
                 .setPrompt("Kasadaki QR kodu okut")
                 .setBeepEnabled(false)
                 .setOrientationLocked(false)
-                .setCaptureActivity(com.journeyapps.barcodescanner.CaptureActivity::class.java)
+                .setTargetPackage(packageName)
                 .initiateScan()
         } catch (e: Exception) {
             toast("QR tarayıcı açılamadı: ${e.message ?: "bilinmeyen hata"}")
@@ -1043,6 +1043,8 @@ if manifest.exists():
     import re
     m = re.sub(r'android:(?:roundIcon|icon)="[^"]+"', '', m)
     m = re.sub(r'(<application\b)', r'\1 android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"', m, count=1)
+    # Keep the ZXing library's own CaptureActivity declaration and intent filter.
+    m = re.sub(r'\s*<activity[^>]*com\.journeyapps\.barcodescanner\.CaptureActivity[^>]*/>', '', m)
 
     if 'android.permission.CAMERA' not in m:
         m = m.replace('>', '>\n    <uses-permission android:name="android.permission.CAMERA" />', 1)
