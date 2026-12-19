@@ -1020,7 +1020,8 @@ if manifest.exists():
 
     if 'android.permission.CAMERA' not in m:
         m = m.replace('>', '>\n    <uses-permission android:name="android.permission.CAMERA" />', 1)
-    # ZXing library manifest already declares CaptureActivity; do not duplicate it.\n    manifest.write_text(m, encoding="utf-8")
+    # ZXing library manifest already declares CaptureActivity; do not duplicate it.
+    manifest.write_text(m, encoding="utf-8")
 
 gradle = Path("app/build.gradle.kts")
 g = gradle.read_text(encoding="utf-8")
