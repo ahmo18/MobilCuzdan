@@ -492,12 +492,38 @@ class MainActivity : Activity() {
 
     private fun startQrScan() {
         if (idToken.isNullOrBlank()) { toast("Önce hesabına giriş yap."); return }
-        IntentIntegrator(this)
-            .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-            .setPrompt("Kasadaki QR kodu okut")
-            .setBeepEnabled(false)
-            .setOrientationLocked(true)
-            .initiateScan()
+
+        if (android.os.Build.VERSION.SDK_INT >= 23 &&
+            checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 901)
+            return
+        }
+        launchQrScanner()
+    }
+
+    private fun launchQrScanner() {
+        try {
+            IntentIntegrator(this)
+                .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                .setPrompt("Kasadaki QR kodu okut")
+                .setBeepEnabled(false)
+                .setOrientationLocked(false)
+                .setCaptureActivity(com.journeyapps.barcodescanner.CaptureActivity::class.java)
+                .initiateScan()
+        } catch (e: Exception) {
+            toast("QR tarayıcı açılamadı: ${e.message ?: "bilinmeyen hata"}")
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 901) {
+            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                launchQrScanner()
+            } else {
+                toast("QR okutmak için kamera izni gerekli.")
+            }
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
