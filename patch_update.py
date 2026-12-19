@@ -1048,7 +1048,7 @@ if manifest.exists():
     # The app-wide Material theme is not suitable for the scanner screen.
     m = re.sub(r'\s*<activity[^>]*com\.journeyapps\.barcodescanner\.CaptureActivity[^>]*/>', '', m)
     scanner_activity = ('\n        <activity android:name="com.journeyapps.barcodescanner.CaptureActivity" '
-        'android:screenOrientation="fullSensor" android:stateNotNeeded="true" '
+        'android:stateNotNeeded="true" '
         'android:exported="false" android:theme="@style/zxing_CaptureTheme" '
         'android:windowSoftInputMode="stateAlwaysHidden" />')
     m = m.replace('<application', '<application', 1)
