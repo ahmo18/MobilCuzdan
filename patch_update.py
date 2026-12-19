@@ -1033,4 +1033,7 @@ gradle.write_text(g, encoding="utf-8")
 if 'com.journeyapps:zxing-android-embedded' not in g:
     g = g.replace('dependencies {', 'dependencies {\n    implementation("com.journeyapps:zxing-android-embedded:4.3.0")', 1)
     gradle.write_text(g, encoding="utf-8")
+if "com.journeyapps:zxing-android-embedded" not in g:
+    g += '\ndependencies { implementation("com.journeyapps:zxing-android-embedded:4.3.0") }\n'
+    gradle.write_text(g, encoding="utf-8")
 print("Mobil Cüzdan 3.0 teslim sürümü yazıldı.")
