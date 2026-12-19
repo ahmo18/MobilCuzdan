@@ -503,13 +503,14 @@ class MainActivity : Activity() {
 
     private fun launchQrScanner() {
         try {
-            IntentIntegrator(this)
+            val scanIntent = IntentIntegrator(this)
                 .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
                 .setPrompt("Kasadaki QR kodu okut")
                 .setBeepEnabled(false)
                 .setOrientationLocked(false)
-                .setTargetPackage(packageName)
-                .initiateScan()
+                .createScanIntent()
+            scanIntent.setClass(this, com.journeyapps.barcodescanner.CaptureActivity::class.java)
+            startActivityForResult(scanIntent, 0x0000c0de)
         } catch (e: Exception) {
             toast("QR tarayıcı açılamadı: ${e.message ?: "bilinmeyen hata"}")
         }
