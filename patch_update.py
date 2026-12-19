@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.graphics.Color
 import android.view.Gravity
 import android.widget.*
+import com.journeyapps.barcodescanner.IntentIntegrator
 import org.json.JSONObject
 import org.json.JSONArray
 import java.net.HttpURLConnection
@@ -57,6 +58,7 @@ class MainActivity : Activity() {
     private var cardUid: String? = null
     private var cardDocument: String? = null
     private var currentBalance = 0.0
+    private val qrFunctions = "https://us-central1-pos-sistemi-8c7be.cloudfunctions.net"
     private var isAdmin = false
     private lateinit var root: LinearLayout
     private val purple = Color.rgb(0, 150, 160)
@@ -420,6 +422,7 @@ class MainActivity : Activity() {
         root.addView(balanceCard,LinearLayout.LayoutParams(-1,-2).apply { topMargin=10; bottomMargin=10 })
         section("HIZLI İŞLEMLER")
         tileRow("⇄","Para gönder","Transfer",{showTransferDialog()},"♡","Bağış yap","Destek ol",{showDonationDialog()})
+        button("▦    QR kod ile ödeme yap") { startQrScan() }
         tileRow("↻","Bakiyeyi yenile","Güncel bilgileri al",{loadWallet()},"▤","İşlem geçmişi","Tüm hareketler",{showHistoryScreen()})
         section("HARCAMA ÖZETİ")
         val incomingTotal = history.filter { it.type.contains("Gelen", true) || it.type.contains("artış", true) }.sumOf { it.amount }
@@ -484,6 +487,62 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         })
         root.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 5; bottomMargin = 5 })
+    }
+
+
+    private fun startQrScan() {
+        if (idToken.isNullOrBlank()) { toast("Önce hesabına giriş yap."); return }
+        IntentIntegrator(this)
+            .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+            .setPrompt("Kasadaki QR kodu okut")
+            .setBeepEnabled(false)
+            .setOrientationLocked(true)
+            .initiateScan()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+        if (result != null) {
+            val raw = result.contents ?: return
+            val id = raw.substringAfter("pospay://pay/", "").substringBefore('?')
+            if (id.isBlank() || id == raw) toast("Geçersiz QR kodu.")
+            else confirmQrPayment(id)
+        }
+    }
+
+    private fun confirmQrPayment(islemId: String) {
+        thread {
+            try {
+                val token = idToken ?: error("Oturum bulunamadı.")
+                val info = request(qrFunctions + "/qrBilgi", "POST",
+                    JSONObject().put("islemId", islemId).toString(), token)
+                val amount = info.optDouble("tutar", Double.NaN)
+                if (!amount.isFinite() || amount <= 0.0) error("QR ödeme tutarı okunamadı.")
+                val cashier = info.optString("kasaAdi", "Kasa")
+                runOnUiThread {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("QR ile ödeme")
+                        .setMessage(cashier + "\nTutar: " + String.format("%.2f ₺", amount))
+                        .setNegativeButton("İptal", null)
+                        .setPositiveButton("Ödemeyi onayla") { _, _ ->
+                            thread {
+                                try {
+                                    request(qrFunctions + "/qrOdemeOnayla", "POST",
+                                        JSONObject().put("islemId", islemId).toString(),
+                                        idToken ?: error("Oturum kapatılmış."))
+                                    runOnUiThread { toast("QR ödeme başarıyla tamamlandı."); loadWallet() }
+                                } catch (e: Exception) {
+                                    runOnUiThread { toast("Ödeme başarısız: " + (e.message ?: "Bilinmeyen hata")) }
+                                }
+                            }
+                        }
+                        .show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { toast("QR okunamadı: " + (e.message ?: "Bilinmeyen hata")) }
+            }
+        }
     }
 
     private fun showHistoryScreen() {
@@ -958,6 +1017,11 @@ if manifest.exists():
     import re
     m = re.sub(r'android:(?:roundIcon|icon)="[^"]+"', '', m)
     m = re.sub(r'(<application\b)', r'\1 android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"', m, count=1)
+
+    if 'android.permission.CAMERA' not in m:
+        m = m.replace('>', '>\n    <uses-permission android:name="android.permission.CAMERA" />', 1)
+    if 'com.journeyapps.barcodescanner.CaptureActivity' not in m:
+        m = m.replace('</application>', '<activity android:name="com.journeyapps.barcodescanner.CaptureActivity" android:screenOrientation="portrait" android:stateNotNeeded="true" android:exported="false" android:windowSoftInputMode="stateAlwaysHidden" />\n    </application>')
     manifest.write_text(m, encoding="utf-8")
 
 gradle = Path("app/build.gradle.kts")
@@ -966,4 +1030,7 @@ import re
 g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 31', g)
 g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.0"', g)
 gradle.write_text(g, encoding="utf-8")
+if 'com.journeyapps:zxing-android-embedded' not in g:
+    g = g.replace('dependencies {', 'dependencies {\n    implementation("com.journeyapps:zxing-android-embedded:4.3.0")', 1)
+    gradle.write_text(g, encoding="utf-8")
 print("Mobil Cüzdan 3.0 teslim sürümü yazıldı.")
