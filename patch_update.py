@@ -9,7 +9,7 @@ import android.graphics.Typeface
 import android.graphics.Color
 import android.view.Gravity
 import android.widget.*
-import com.journeyapps.barcodescanner.IntentIntegrator
+import com.google.zxing.integration.android.IntentIntegrator
 import org.json.JSONObject
 import org.json.JSONArray
 import java.net.HttpURLConnection
