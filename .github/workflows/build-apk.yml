@@ -27,6 +27,20 @@ jobs:
           cp -a project/. .
       - name: Yeni özellikleri uygula
         run: python3 patch_update.py
+      - name: QR okuyucu bağımlılığını doğrula
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle.kts")
+          s = p.read_text(encoding="utf-8")
+          dep = 'implementation("com.google.android.gms:play-services-code-scanner:16.1.0")'
+          if dep not in s:
+              s = s.replace("dependencies {", "dependencies {\\n    " + dep, 1)
+          if dep not in s:
+              raise SystemExit("Google Code Scanner dependency was not added")
+          p.write_text(s, encoding="utf-8")
+          print("Google Code Scanner dependency confirmed")
+          PY
       - name: APK derle
         run: gradle assembleDebug
       - name: APK dosyasını yayınla
