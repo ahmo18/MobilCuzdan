@@ -189,43 +189,44 @@ exports.paraIstegiCevapla = onRequest({ region: 'us-central1' }, async (req, res
     const senderQuery = await db.collection('kartlar').where('uid', '==', requestData.gonderenUid).limit(1).get();
     const receiverQuery = await db.collection('kartlar').where('uid', '==', aliciUid).limit(1).get();
     if (senderQuery.empty || receiverQuery.empty) return fail(res, 404, 'Cüzdanlardan biri bulunamadı.');
-    const senderRef = senderQuery.docs[0].ref;
-    const receiverRef = receiverQuery.docs[0].ref;
-    const senderTxRef = db.collection('islemler').doc();
-    const receiverTxRef = db.collection('islemler').doc();
-    let senderBalance = 0;
-    let receiverBalance = 0;
+    // gonderenUid talebi oluşturan; aliciUid ödemeyi yapacak kişidir.
+    const requesterRef = senderQuery.docs[0].ref;
+    const payerRef = receiverQuery.docs[0].ref;
+    const requesterTxRef = db.collection('islemler').doc();
+    const payerTxRef = db.collection('islemler').doc();
+    let requesterBalance = 0;
+    let payerBalance = 0;
     await db.runTransaction(async tx => {
-      const [freshRequest, senderSnap, receiverSnap] = await Promise.all([
-        tx.get(requestRef), tx.get(senderRef), tx.get(receiverRef)
+      const [freshRequest, requesterSnap, payerSnap] = await Promise.all([
+        tx.get(requestRef), tx.get(requesterRef), tx.get(payerRef)
       ]);
       if (!freshRequest.exists || freshRequest.get('durum') !== 'bekliyor') throw new Error('REQUEST_ALREADY_HANDLED');
       if (freshRequest.get('aliciUid') !== aliciUid) throw new Error('NOT_REQUEST_RECIPIENT');
-      if (!senderSnap.exists || !receiverSnap.exists ||
-          senderSnap.get('aktif') === false || receiverSnap.get('aktif') === false) throw new Error('WALLET_INACTIVE');
-      const oldSender = n(senderSnap.get('bakiye'));
-      const oldReceiver = n(receiverSnap.get('bakiye'));
-      if (oldSender < amount) throw new Error('INSUFFICIENT_BALANCE');
-      senderBalance = Math.round((oldSender - amount) * 100) / 100;
-      receiverBalance = Math.round((oldReceiver + amount) * 100) / 100;
-      tx.update(senderRef, { bakiye: senderBalance });
-      tx.update(receiverRef, { bakiye: receiverBalance });
+      if (!requesterSnap.exists || !payerSnap.exists ||
+          requesterSnap.get('aktif') === false || payerSnap.get('aktif') === false) throw new Error('WALLET_INACTIVE');
+      const oldRequester = n(requesterSnap.get('bakiye'));
+      const oldPayer = n(payerSnap.get('bakiye'));
+      if (oldPayer < amount) throw new Error('INSUFFICIENT_BALANCE');
+      requesterBalance = Math.round((oldRequester + amount) * 100) / 100;
+      payerBalance = Math.round((oldPayer - amount) * 100) / 100;
+      tx.update(requesterRef, { bakiye: requesterBalance });
+      tx.update(payerRef, { bakiye: payerBalance });
       tx.update(requestRef, { durum: 'onaylandi', yanitZamani: admin.firestore.FieldValue.serverTimestamp() });
       const now = new Date();
       const date = now.toISOString().slice(0, 10);
       const time = now.toISOString().slice(11, 19);
-      tx.create(senderTxRef, {
-        uid: requestData.gonderenUid, islem: 'Giden para isteği ödemesi',
-        miktar: amount, bakiye: senderBalance, aciklama: 'Alıcı: ' + aliciUid,
+      tx.create(requesterTxRef, {
+        uid: requestData.gonderenUid, islem: 'Gelen para isteği ödemesi',
+        miktar: amount, bakiye: requesterBalance, aciklama: 'Ödeyen: ' + aliciUid,
         tarih: date, saat: time
       });
-      tx.create(receiverTxRef, {
-        uid: aliciUid, islem: 'Gelen para isteği ödemesi',
-        miktar: amount, bakiye: receiverBalance, aciklama: 'Gönderen: ' + requestData.gonderenUid,
+      tx.create(payerTxRef, {
+        uid: aliciUid, islem: 'Giden para isteği ödemesi',
+        miktar: amount, bakiye: payerBalance, aciklama: 'Para isteği: ' + requestData.gonderenUid,
         tarih: date, saat: time
       });
     });
-    res.json({ success: true, durum: 'onaylandi', gonderenYeniBakiye: senderBalance, aliciYeniBakiye: receiverBalance });
+    res.json({ success: true, durum: 'onaylandi', isteyenYeniBakiye: requesterBalance, odeyenYeniBakiye: payerBalance });
   } catch (e) {
     const m = e.message || '';
     console.error(e);
