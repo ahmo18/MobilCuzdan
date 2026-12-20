@@ -759,7 +759,11 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    status.text = "İstekler yüklenemedi: " + (e.message ?: "Bilinmeyen hata")
+                    status.text = "İstekler yüklenemedi."
+                    showProblem(
+                        "Para istekleri alınamadı",
+                        (e.message ?: "Bilinmeyen hata") + "\n\nHTTP 404, ilgili Firebase fonksiyonunun henüz dağıtılmadığını gösterebilir."
+                    )
                     button("Tekrar dene") { showMoneyRequests() }
                     button("←  Cüzdana dön") { loadWallet() }
                 }
