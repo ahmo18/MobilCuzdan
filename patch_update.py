@@ -1030,8 +1030,8 @@ if manifest.exists():
     m = re.sub(r'\s*<meta-data android:name="com\.google\.mlkit\.vision\.DEPENDENCIES"[^>]*/>', '', m)
     m = m.replace('</application>', '        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode" />\n    </application>', 1)
 
-    if 'android.permission.CAMERA' not in m:
-        m = m.replace('>', '>\n    <uses-permission android:name="android.permission.CAMERA" />', 1)
+    # Google Code Scanner handles camera access inside Google Play services.
+    m = re.sub(r'\s*<uses-permission android:name="android\.permission\.CAMERA"\s*/>', '', m)
     # ZXing library manifest already declares CaptureActivity; do not duplicate it.
     manifest.write_text(m, encoding="utf-8")
 
