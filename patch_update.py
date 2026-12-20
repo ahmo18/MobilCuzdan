@@ -1051,3 +1051,7 @@ if "com.journeyapps:zxing-android-embedded" not in g:
     g += '\ndependencies { implementation("com.journeyapps:zxing-android-embedded:4.3.0") }\n'
     gradle.write_text(g, encoding="utf-8")
 print("Mobil Cüzdan 3.0 teslim sürümü yazıldı.")
+
+# Explicit standalone dependency block: the original Gradle file may not contain a standard dependencies block.
+with gradle.open("a", encoding="utf-8") as f:
+    f.write("\n\ndependencies {\n    implementation(\"com.google.android.gms:play-services-code-scanner:16.1.0\")\n}\n")
