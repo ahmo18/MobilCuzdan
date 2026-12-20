@@ -851,6 +851,7 @@ class MainActivity : Activity() {
                     cardBox("Demo bağış toplamı\n"+String.format("%.2f ₺",donations))
                     section("YÖNETİM ARAÇLARI")
                     button("♙    Kullanıcıları yönet") { showUsers() }
+                    button("✉    Yöneticilik başvuruları") { showAdminRequests() }
                     button("↻    Yenile") { showAdminPanel() }
                     button("←    Cüzdana dön") { loadWallet() }
                 }
@@ -863,6 +864,91 @@ class MainActivity : Activity() {
             }
         }
     }
+    private fun showAdminRequests() {
+        if (!isAdmin) {
+            showProblem("Yetki yok", "Bu ekran yalnızca baş yöneticiye açıktır.")
+            return
+        }
+        baseScreen("Yöneticilik başvuruları")
+        note("Kullanıcıların gönderdiği başvuruları buradan onaylayabilir veya reddedebilirsin.")
+        val status = TextView(this).apply {
+            text = "Başvurular yükleniyor..."
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(4, 12, 4, 12)
+        }
+        root.addView(status)
+        thread {
+            try {
+                val token = idToken ?: error("Oturum bulunamadı.")
+                val docs = queryDocs(query("yonetici_istekleri", null, null, 500), token)
+                val applications = docs.mapNotNull { doc ->
+                    val fields = doc.optJSONObject("fields") ?: JSONObject()
+                    val email = stringValue(fields, "email").trim().lowercase()
+                    val state = stringValue(fields, "durum")
+                    if (email.isBlank()) null else Triple(doc, email, state)
+                }.sortedByDescending { it.third == "bekliyor" }
+                runOnUiThread {
+                    root.removeView(status)
+                    section("BEKLEYEN BAŞVURULAR")
+                    val pending = applications.filter { it.third == "bekliyor" }
+                    if (pending.isEmpty()) note("Bekleyen yöneticilik başvurusu yok.")
+                    pending.forEach { item ->
+                        val doc = item.first
+                        val email = item.second
+                        cardBox("E-posta: " + email)
+                        button("✓  Onayla") { answerAdminRequest(doc, email, true) }
+                        button("✕  Reddet") { answerAdminRequest(doc, email, false) }
+                    }
+                    section("GEÇMİŞ BAŞVURULAR")
+                    val history = applications.filter { it.third != "bekliyor" }
+                    if (history.isEmpty()) note("Henüz sonuçlandırılmış başvuru yok.")
+                    history.forEach { item -> note(item.second + "  •  " + item.third) }
+                    button("↻  Yenile") { showAdminRequests() }
+                    button("←  Yönetim paneline dön") { showAdminPanel() }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "Başvurular alınamadı: " + (e.message ?: "Bilinmeyen hata")
+                    button("Tekrar dene") { showAdminRequests() }
+                    button("←  Yönetim paneline dön") { showAdminPanel() }
+                }
+            }
+        }
+    }
+
+    private fun answerAdminRequest(doc: JSONObject, email: String, approve: Boolean) {
+        runTask({
+            val token = idToken ?: error("Oturum bulunamadı.")
+            val normalizedEmail = email.trim().lowercase()
+            if (normalizedEmail == "ceylanahmetseyit@gmail.com") error("Baş yönetici hesabı değiştirilemez.")
+            if (approve) {
+                val encoded = URLEncoder.encode(normalizedEmail, "UTF-8")
+                val roleUrl = apiBase + "/kasa_yetkileri/" + encoded
+                val existingRole = try {
+                    request(roleUrl, "GET", null, token)
+                } catch (e: Exception) {
+                    if (e.message?.contains("404") == true || e.message?.contains("NOT_FOUND") == true) null else throw e
+                }
+                val roleFields = JSONObject().put("email", strField(normalizedEmail)).put("rol", strField("yonetici"))
+                if (existingRole == null) {
+                    request(apiBase + "/kasa_yetkileri?documentId=" + encoded, "POST", JSONObject().put("fields", roleFields).toString(), token)
+                } else {
+                    patchFields(existingRole.optString("name"), roleFields, listOf("email", "rol"), token)
+                }
+            }
+            val state = if (approve) "onaylandi" else "reddedildi"
+            patchFields(doc.optString("name"), JSONObject().put("durum", strField(state)), listOf("durum"), token)
+        }) { failure ->
+            if (failure == null) {
+                toast(if (approve) "Başvuru onaylandı; yönetici yetkisi verildi." else "Başvuru reddedildi.")
+                showAdminRequests()
+            } else {
+                showProblem("Başvuru işlenemedi", failure.message ?: "Bilinmeyen hata.")
+            }
+        }
+    }
+
     private fun showUsers() {
         baseScreen("Kullanıcılar")
         note("Kart UID'si veya e-posta ile ara. Bir kullanıcıya dokunarak bakiyesini düzenleyebilirsin.")
