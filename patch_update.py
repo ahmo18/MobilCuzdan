@@ -500,12 +500,13 @@ class MainActivity : Activity() {
             val scanner = com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this)
             scanner.startScan()
                 .addOnSuccessListener { barcode ->
-                    val raw = barcode.rawValue ?: ""
-                    val id = raw.substringAfter("pospay://pay/", "").substringBefore('?')
-                    if (id.isBlank() || id == raw) {
-                        toast("Geçersiz QR kodu.")
+                    val raw = (barcode.rawValue ?: "").trim()
+                    // QR içinde yalnızca Firebase işlem kimliği bulunur.
+                    // Firestore ID'leri bu projede 40 karakterlik hex dizisidir.
+                    if (!raw.matches(Regex("^[a-fA-F0-9]{40}$"))) {
+                        toast("Geçersiz QR kodu. İşlem kimliği okunamadı.")
                     } else {
-                        confirmQrPayment(id)
+                        confirmQrPayment(raw)
                     }
                 }
                 .addOnCanceledListener {
