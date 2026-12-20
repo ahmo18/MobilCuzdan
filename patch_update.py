@@ -9,7 +9,7 @@ import android.graphics.Typeface
 import android.graphics.Color
 import android.view.Gravity
 import android.widget.*
-import com.google.zxing.integration.android.IntentIntegrator
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import org.json.JSONObject
 import org.json.JSONArray
 import java.net.HttpURLConnection
@@ -491,50 +491,31 @@ class MainActivity : Activity() {
 
 
     private fun startQrScan() {
-        if (idToken.isNullOrBlank()) { toast("Önce hesabına giriş yap."); return }
-
-        if (android.os.Build.VERSION.SDK_INT >= 23 &&
-            checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 901)
+        if (idToken.isNullOrBlank()) {
+            toast("Önce hesabına giriş yap.")
             return
         }
-        launchQrScanner()
-    }
 
-    private fun launchQrScanner() {
         try {
-            val scanIntent = IntentIntegrator(this)
-                .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-                .setPrompt("Kasadaki QR kodu okut")
-                .setBeepEnabled(false)
-                .setOrientationLocked(false)
-                .createScanIntent()
-            scanIntent.setClass(this, com.journeyapps.barcodescanner.CaptureActivity::class.java)
-            startActivityForResult(scanIntent, 0x0000c0de)
+            val scanner = com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this)
+            scanner.startScan()
+                .addOnSuccessListener { barcode ->
+                    val raw = barcode.rawValue ?: ""
+                    val id = raw.substringAfter("pospay://pay/", "").substringBefore('?')
+                    if (id.isBlank() || id == raw) {
+                        toast("Geçersiz QR kodu.")
+                    } else {
+                        confirmQrPayment(id)
+                    }
+                }
+                .addOnCanceledListener {
+                    toast("QR tarama iptal edildi.")
+                }
+                .addOnFailureListener { error ->
+                    toast("QR okuyucu açılamadı: ${error.localizedMessage ?: "bilinmeyen hata"}")
+                }
         } catch (e: Exception) {
-            toast("QR tarayıcı açılamadı: ${e.message ?: "bilinmeyen hata"}")
-        }
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 901) {
-            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                launchQrScanner()
-            } else {
-                toast("QR okutmak için kamera izni gerekli.")
-            }
-        }
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        val result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
-        if (result != null) {
-            val raw = result.contents ?: return
-            val id = raw.substringAfter("pospay://pay/", "").substringBefore('?')
-            if (id.isBlank() || id == raw) toast("Geçersiz QR kodu.")
-            else confirmQrPayment(id)
+            toast("QR okuyucu açılamadı: ${e.localizedMessage ?: "bilinmeyen hata"}")
         }
     }
 
@@ -1044,15 +1025,10 @@ if manifest.exists():
     import re
     m = re.sub(r'android:(?:roundIcon|icon)="[^"]+"', '', m)
     m = re.sub(r'(<application\b)', r'\1 android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"', m, count=1)
-    # Explicitly register ZXing CaptureActivity with its own required theme.
-    # The app-wide Material theme is not suitable for the scanner screen.
+    # Google Code Scanner is provided by Google Play services; no custom Activity is needed.
     m = re.sub(r'\s*<activity[^>]*com\.journeyapps\.barcodescanner\.CaptureActivity[^>]*/>', '', m)
-    scanner_activity = ('\n        <activity android:name="com.journeyapps.barcodescanner.CaptureActivity" '
-        'android:stateNotNeeded="true" '
-        'android:exported="false" android:theme="@style/zxing_CaptureTheme" '
-        'android:windowSoftInputMode="stateAlwaysHidden" />')
-    m = m.replace('<application', '<application', 1)
-    m = m.replace('</application>', scanner_activity + '\n    </application>', 1)
+    m = re.sub(r'\s*<meta-data android:name="com\.google\.mlkit\.vision\.DEPENDENCIES"[^>]*/>', '', m)
+    m = m.replace('</application>', '        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode" />\n    </application>', 1)
 
     if 'android.permission.CAMERA' not in m:
         m = m.replace('>', '>\n    <uses-permission android:name="android.permission.CAMERA" />', 1)
@@ -1067,6 +1043,9 @@ g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.0"', g)
 gradle.write_text(g, encoding="utf-8")
 if 'com.journeyapps:zxing-android-embedded' not in g:
     g = g.replace('dependencies {', 'dependencies {\n    implementation("com.journeyapps:zxing-android-embedded:4.3.0")', 1)
+    gradle.write_text(g, encoding="utf-8")
+if "com.google.android.gms:play-services-code-scanner" not in g:
+    g = g.replace('dependencies {', 'dependencies {\n    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")', 1)
     gradle.write_text(g, encoding="utf-8")
 if "com.journeyapps:zxing-android-embedded" not in g:
     g += '\ndependencies { implementation("com.journeyapps:zxing-android-embedded:4.3.0") }\n'
