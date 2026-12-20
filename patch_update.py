@@ -463,6 +463,7 @@ class MainActivity : Activity() {
         section("HIZLI İŞLEMLER")
         tileRow("⇄","Para gönder","Transfer",{showTransferDialog()},"♡","Bağış yap","Destek ol",{showDonationDialog()})
         button("▦    QR kod ile ödeme yap") { startQrScan() }
+        tileRow("₺","Para iste","Bir kullanıcıdan para talep et",{showRequestMoneyDialog()},"⇩","Para istekleri","Gelen talepleri yönet",{showMoneyRequests()})
         if (!isAdmin) button("Yöneticilik iste") { sendAdminRequest() }
         tileRow("↻","Bakiyeyi yenile","Güncel bilgileri al",{loadWallet()},"▤","İşlem geçmişi","Tüm hareketler",{showHistoryScreen()})
         section("HARCAMA ÖZETİ")
@@ -683,6 +684,102 @@ class MainActivity : Activity() {
                 toast("Transfer tamamlandı.")
                 loadWallet()
             } else toast("Transfer başarısız: " + error.message)
+        }
+    }
+
+    private fun showRequestMoneyDialog() {
+        val target = field("İstenen kişinin kart UID'si")
+        val amount = field("İstenecek tutar (TL)", numeric = true)
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 8, 32, 0)
+            addView(target)
+            addView(amount)
+        }
+        AlertDialogBuilder("Para iste", "Belirttiğin kullanıcıya bir ödeme talebi gönderilir. Kabul etmeden bakiyesi değişmez.", layout) {
+            val uid = target.text.toString().trim()
+            val value = amount.text.toString().replace(',', '.').toDoubleOrNull()
+            if (uid.isBlank()) { toast("Kart UID'si gerekli."); return@AlertDialogBuilder }
+            if (uid == cardUid) { toast("Kendinden para isteyemezsin."); return@AlertDialogBuilder }
+            if (value == null || !value.isFinite() || value <= 0.0) { toast("Geçerli bir tutar gir."); return@AlertDialogBuilder }
+            runTask({
+                val token = idToken ?: error("Oturum bulunamadı.")
+                val body = JSONObject().put("aliciUid", uid).put("tutar", value)
+                request(qrFunctions + "/paraIstegiOlustur", "POST", body.toString(), token)
+            }) { error ->
+                if (error == null) toast("Para isteği gönderildi.")
+                else toast("İstek gönderilemedi: " + error.message)
+            }
+        }
+    }
+
+    private fun showMoneyRequests() {
+        baseScreen("Para istekleri")
+        note("Gelen talepleri kabul edebilir veya reddedebilirsin.")
+        val status = TextView(this).apply {
+            text = "İstekler yükleniyor..."
+            textSize = 13f
+            setTextColor(Color.rgb(70,100,110))
+            setPadding(4,12,4,12)
+        }
+        root.addView(status)
+        thread {
+            try {
+                val token = idToken ?: error("Oturum bulunamadı.")
+                val data = request(qrFunctions + "/paraIstekleri", "GET", null, token)
+                val incoming = data.optJSONArray("gelen") ?: JSONArray()
+                val outgoing = data.optJSONArray("giden") ?: JSONArray()
+                runOnUiThread {
+                    root.removeView(status)
+                    section("GELEN İSTEKLER")
+                    if (incoming.length() == 0) note("Bekleyen gelen para isteği yok.")
+                    for (i in 0 until incoming.length()) {
+                        val item = incoming.getJSONObject(i)
+                        val requestId = item.optString("id")
+                        val sender = item.optString("gonderenUid")
+                        val amount = item.optDouble("tutar")
+                        val state = item.optString("durum")
+                        if (state == "bekliyor") {
+                            cardBox("Gönderen: $sender\nTutar: " + String.format("%.2f ₺", amount))
+                            button("✓  Kabul et") { answerMoneyRequest(requestId, true) }
+                            button("✕  Reddet") { answerMoneyRequest(requestId, false) }
+                        } else {
+                            note("Gönderen: $sender • " + String.format("%.2f ₺", amount) + " • " + state)
+                        }
+                    }
+                    section("GÖNDERDİĞİM İSTEKLER")
+                    if (outgoing.length() == 0) note("Henüz para isteği göndermedin.")
+                    for (i in 0 until outgoing.length()) {
+                        val item = outgoing.getJSONObject(i)
+                        note("Alıcı: " + item.optString("aliciUid") + " • " +
+                            String.format("%.2f ₺", item.optDouble("tutar")) + " • " + item.optString("durum"))
+                    }
+                    button("↻  Yenile") { showMoneyRequests() }
+                    button("←  Cüzdana dön") { loadWallet() }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "İstekler yüklenemedi: " + (e.message ?: "Bilinmeyen hata")
+                    button("Tekrar dene") { showMoneyRequests() }
+                    button("←  Cüzdana dön") { loadWallet() }
+                }
+            }
+        }
+    }
+
+    private fun answerMoneyRequest(requestId: String, accept: Boolean) {
+        runTask({
+            val token = idToken ?: error("Oturum bulunamadı.")
+            val body = JSONObject().put("istekId", requestId).put("kabul", accept)
+            request(qrFunctions + "/paraIstegiCevapla", "POST", body.toString(), token)
+        }) { error ->
+            if (error == null) {
+                toast(if (accept) "Para isteği kabul edildi." else "Para isteği reddedildi.")
+                loadWallet()
+            } else {
+                toast("İşlem tamamlanamadı: " + error.message)
+                showMoneyRequests()
+            }
         }
     }
 
