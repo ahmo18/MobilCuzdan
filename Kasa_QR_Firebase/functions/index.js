@@ -1,11 +1,10 @@
 const { onRequest } = require('firebase-functions/v2/https');
-const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 
 admin.initializeApp();
 const db = admin.firestore();
-const kasaCode = defineSecret('KASA_ACCESS_CODE');
+const KASA_ACCESS_CODE = 'KasaKasaSöylemeBana';
 const cors = (req, res) => {
   res.set('Access-Control-Allow-Origin', '*');
   res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
@@ -22,11 +21,11 @@ const bearer = async (req) => {
 const n = (v) => Number(v || 0);
 
 // IP, reverse proxy'nin ilettiği istemci adresinden sunucu tarafında alınır.
-exports.kasaGiris = onRequest({ region: 'us-central1', secrets: [kasaCode] }, async (req, res) => {
+exports.kasaGiris = onRequest({ region: 'us-central1' }, async (req, res) => {
   if (cors(req, res)) return;
   if (req.method !== 'POST') return fail(res, 405, 'POST gerekli.');
   try {
-    if (!req.body || req.body.erisimKodu !== kasaCode.value()) return fail(res, 401, 'Erişim kodu hatalı.');
+    if (!req.body || req.body.erisimKodu !== KASA_ACCESS_CODE) return fail(res, 401, 'Erişim kodu hatalı.');
     let ip = (req.get('x-forwarded-for') || req.ip || '').split(',')[0].trim();
     if (ip.startsWith('::ffff:')) ip = ip.slice(7);
     if (!ip) return fail(res, 400, 'IP adresi belirlenemedi.');
