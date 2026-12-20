@@ -105,6 +105,137 @@ exports.qrBilgi = onRequest({ region: 'us-central1' }, async (req, res) => {
   } catch (e) { fail(res, 401, 'QR bilgisi alınamadı.'); }
 });
 
+// Cüzdan kullanıcısından başka bir kullanıcıya para talebi gönderme.
+exports.paraIstegiOlustur = onRequest({ region: 'us-central1' }, async (req, res) => {
+  if (cors(req, res)) return;
+  if (req.method !== 'POST') return fail(res, 405, 'POST gerekli.');
+  try {
+    const user = await bearer(req);
+    const tutar = Math.round(n(req.body.tutar) * 100) / 100;
+    const aliciUid = String(req.body.aliciUid || '').trim();
+    if (!aliciUid || !(tutar > 0) || !Number.isFinite(tutar)) return fail(res, 400, 'Alıcı veya tutar geçersiz.');
+    const ownCards = await db.collection('kartlar').where('authUid', '==', user.uid).limit(1).get();
+    if (ownCards.empty) return fail(res, 404, 'Hesabına bağlı cüzdan bulunamadı.');
+    const gonderenUid = String(ownCards.docs[0].get('uid') || '');
+    if (!gonderenUid || gonderenUid === aliciUid) return fail(res, 400, 'Kendinden para isteyemezsin.');
+    const recipients = await db.collection('kartlar').where('uid', '==', aliciUid).limit(1).get();
+    if (recipients.empty || recipients.docs[0].get('aktif') === false) return fail(res, 404, 'Alıcı cüzdanı bulunamadı veya pasif.');
+    const ref = db.collection('para_istekleri').doc();
+    await ref.create({
+      gonderenUid, aliciUid, tutar, durum: 'bekliyor',
+      olusturulma: admin.firestore.FieldValue.serverTimestamp()
+    });
+    res.json({ success: true, istekId: ref.id });
+  } catch (e) {
+    console.error(e);
+    fail(res, 400, 'Para isteği oluşturulamadı.');
+  }
+});
+
+// Kullanıcının gelen ve gönderdiği para isteklerini listeleme.
+exports.paraIstekleri = onRequest({ region: 'us-central1' }, async (req, res) => {
+  if (cors(req, res)) return;
+  try {
+    const user = await bearer(req);
+    const cards = await db.collection('kartlar').where('authUid', '==', user.uid).limit(1).get();
+    if (cards.empty) return fail(res, 404, 'Cüzdan bulunamadı.');
+    const uid = String(cards.docs[0].get('uid') || '');
+    const [incoming, outgoing] = await Promise.all([
+      db.collection('para_istekleri').where('aliciUid', '==', uid).limit(50).get(),
+      db.collection('para_istekleri').where('gonderenUid', '==', uid).limit(50).get()
+    ]);
+    const pack = (doc, incomingSide) => {
+      const d = doc.data();
+      return {
+        id: doc.id, tutar: n(d.tutar), durum: d.durum,
+        gonderenUid: d.gonderenUid || '', aliciUid: d.aliciUid || '',
+        olusturulma: d.olusturulma && d.olusturulma.toMillis ? d.olusturulma.toMillis() : 0
+      };
+    };
+    res.json({
+      gelen: incoming.docs.map(d => pack(d, true)).sort((a,b) => b.olusturulma-a.olusturulma),
+      giden: outgoing.docs.map(d => pack(d, false)).sort((a,b) => b.olusturulma-a.olusturulma)
+    });
+  } catch (e) {
+    console.error(e);
+    fail(res, 401, 'Para istekleri alınamadı.');
+  }
+});
+
+// Yalnızca talebin alıcısı kabul veya ret verebilir.
+exports.paraIstegiCevapla = onRequest({ region: 'us-central1' }, async (req, res) => {
+  if (cors(req, res)) return;
+  if (req.method !== 'POST') return fail(res, 405, 'POST gerekli.');
+  try {
+    const user = await bearer(req);
+    const id = String(req.body.istekId || '');
+    const kabul = req.body.kabul === true;
+    if (!id) return fail(res, 400, 'İstek kimliği gerekli.');
+    const ownCards = await db.collection('kartlar').where('authUid', '==', user.uid).limit(1).get();
+    if (ownCards.empty) return fail(res, 404, 'Cüzdan bulunamadı.');
+    const aliciUid = String(ownCards.docs[0].get('uid') || '');
+    const requestRef = db.collection('para_istekleri').doc(id);
+    const requestSnap = await requestRef.get();
+    if (!requestSnap.exists) return fail(res, 404, 'Para isteği bulunamadı.');
+    const requestData = requestSnap.data();
+    if (requestData.aliciUid !== aliciUid) return fail(res, 403, 'Bu isteği yanıtlama yetkin yok.');
+    if (requestData.durum !== 'bekliyor') return fail(res, 409, 'Bu istek daha önce yanıtlanmış.');
+    if (!kabul) {
+      await requestRef.update({ durum: 'reddedildi', yanitZamani: admin.firestore.FieldValue.serverTimestamp() });
+      return res.json({ success: true, durum: 'reddedildi' });
+    }
+    const amount = Math.round(n(requestData.tutar) * 100) / 100;
+    if (!(amount > 0)) return fail(res, 400, 'İstek tutarı geçersiz.');
+    const senderQuery = await db.collection('kartlar').where('uid', '==', requestData.gonderenUid).limit(1).get();
+    const receiverQuery = await db.collection('kartlar').where('uid', '==', aliciUid).limit(1).get();
+    if (senderQuery.empty || receiverQuery.empty) return fail(res, 404, 'Cüzdanlardan biri bulunamadı.');
+    const senderRef = senderQuery.docs[0].ref;
+    const receiverRef = receiverQuery.docs[0].ref;
+    const senderTxRef = db.collection('islemler').doc();
+    const receiverTxRef = db.collection('islemler').doc();
+    let senderBalance = 0;
+    let receiverBalance = 0;
+    await db.runTransaction(async tx => {
+      const [freshRequest, senderSnap, receiverSnap] = await Promise.all([
+        tx.get(requestRef), tx.get(senderRef), tx.get(receiverRef)
+      ]);
+      if (!freshRequest.exists || freshRequest.get('durum') !== 'bekliyor') throw new Error('REQUEST_ALREADY_HANDLED');
+      if (freshRequest.get('aliciUid') !== aliciUid) throw new Error('NOT_REQUEST_RECIPIENT');
+      if (!senderSnap.exists || !receiverSnap.exists ||
+          senderSnap.get('aktif') === false || receiverSnap.get('aktif') === false) throw new Error('WALLET_INACTIVE');
+      const oldSender = n(senderSnap.get('bakiye'));
+      const oldReceiver = n(receiverSnap.get('bakiye'));
+      if (oldSender < amount) throw new Error('INSUFFICIENT_BALANCE');
+      senderBalance = Math.round((oldSender - amount) * 100) / 100;
+      receiverBalance = Math.round((oldReceiver + amount) * 100) / 100;
+      tx.update(senderRef, { bakiye: senderBalance });
+      tx.update(receiverRef, { bakiye: receiverBalance });
+      tx.update(requestRef, { durum: 'onaylandi', yanitZamani: admin.firestore.FieldValue.serverTimestamp() });
+      const now = new Date();
+      const date = now.toISOString().slice(0, 10);
+      const time = now.toISOString().slice(11, 19);
+      tx.create(senderTxRef, {
+        uid: requestData.gonderenUid, islem: 'Giden para isteği ödemesi',
+        miktar: amount, bakiye: senderBalance, aciklama: 'Alıcı: ' + aliciUid,
+        tarih: date, saat: time
+      });
+      tx.create(receiverTxRef, {
+        uid: aliciUid, islem: 'Gelen para isteği ödemesi',
+        miktar: amount, bakiye: receiverBalance, aciklama: 'Gönderen: ' + requestData.gonderenUid,
+        tarih: date, saat: time
+      });
+    });
+    res.json({ success: true, durum: 'onaylandi', gonderenYeniBakiye: senderBalance, aliciYeniBakiye: receiverBalance });
+  } catch (e) {
+    const m = e.message || '';
+    console.error(e);
+    if (m === 'INSUFFICIENT_BALANCE') return fail(res, 409, 'Gönderen kullanıcının bakiyesi yetersiz.');
+    if (m === 'REQUEST_ALREADY_HANDLED') return fail(res, 409, 'Bu istek daha önce yanıtlanmış.');
+    if (m === 'NOT_REQUEST_RECIPIENT') return fail(res, 403, 'Bu isteği yanıtlama yetkin yok.');
+    fail(res, 400, 'Para isteği tamamlanamadı.');
+  }
+});
+
 exports.qrOdemeOnayla = onRequest({ region: 'us-central1' }, async (req, res) => {
   if (cors(req, res)) return;
   try {
