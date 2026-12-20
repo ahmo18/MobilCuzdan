@@ -307,20 +307,60 @@ class MainActivity : Activity() {
         return result.getJSONArray("users").getJSONObject(0).getString("localId")
     }
 
-    private fun claimOrCheckAdmin(token: String, auth: String): Boolean {
-        val path = apiBase + "/ayarlar/uygulama"
+    private fun checkUserRole(token: String, email: String): Boolean {
+        val normalizedEmail = email.trim().lowercase()
+        // Python kasa uygulamasıyla aynı yetki kaynağı:
+        // Baş yönetici sabit hesabı veya kasa_yetkileri/{email}.rol
+        if (normalizedEmail == "ceylanahmetseyit@gmail.com") return true
+        if (normalizedEmail.isBlank()) return false
         return try {
-            val config = request(path, "GET", null, token)
-            val saved = config.optJSONObject("fields")?.optJSONObject("adminUid")?.optString("stringValue") ?: ""
-            saved == auth
-        } catch (e: Exception) {
-            if (e.message?.contains("404") == true || e.message?.contains("NOT_FOUND") == true) {
-                val fields = JSONObject().put("adminUid", strField(auth))
-                val body = JSONObject().put("fields", fields)
-                request(apiBase + "/ayarlar?documentId=uygulama", "POST", body.toString(), token)
-                true
+            val path = apiBase + "/kasa_yetkileri/" + URLEncoder.encode(normalizedEmail, "UTF-8")
+            val roleDoc = request(path, "GET", null, token)
+            val role = stringValue(roleDoc.optJSONObject("fields") ?: JSONObject(), "rol")
+            role == "yonetici" || role == "bas_yonetici"
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun sendAdminRequest() {
+        val email = accountEmail?.trim()?.lowercase().orEmpty()
+        if (email.isBlank()) {
+            Toast.makeText(this, "Önce hesabına giriş yap.", Toast.LENGTH_LONG).show()
+            return
+        }
+        runTask({
+            val token = idToken ?: error("Oturum bulunamadı.")
+            val encodedEmail = URLEncoder.encode(email, "UTF-8")
+            val documentUrl = apiBase + "/yonetici_istekleri/" + encodedEmail
+            val existing = try {
+                request(documentUrl, "GET", null, token)
+            } catch (e: Exception) {
+                if (e.message?.contains("404") == true || e.message?.contains("NOT_FOUND") == true) null else throw e
+            }
+            val oldStatus = existing?.let {
+                stringValue(it.optJSONObject("fields") ?: JSONObject(), "durum")
+            }.orEmpty()
+            if (oldStatus == "bekliyor" || oldStatus == "onaylandi") {
+                error("Zaten bekleyen veya onaylanmış bir yöneticilik başvurun var.")
+            }
+            val fields = JSONObject()
+                .put("uid", strField(firebaseUid ?: ""))
+                .put("email", strField(email))
+                .put("durum", strField("bekliyor"))
+                .put("tarih", strField(Instant.now().toString()))
+            val body = JSONObject().put("fields", fields)
+            if (existing == null) {
+                request(apiBase + "/yonetici_istekleri?documentId=" + encodedEmail, "POST", body.toString(), token)
             } else {
-                false
+                val mask = URLEncoder.encode("uid,email,durum,tarih", "UTF-8")
+                request(documentUrl + "?updateMask.fieldPaths=" + mask, "PATCH", body.toString(), token)
+            }
+        }) { error ->
+            if (error == null) {
+                Toast.makeText(this, "Yöneticilik başvurun gönderildi.", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this, error.message ?: "Başvuru gönderilemedi.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -332,7 +372,7 @@ class MainActivity : Activity() {
             try {
                 val token = idToken ?: error("Oturum bulunamadı")
                 val auth = firebaseUid ?: authUid(token).also { firebaseUid = it }
-                isAdmin = claimOrCheckAdmin(token, auth)
+                isAdmin = checkUserRole(token, accountEmail ?: "")
                 val query = query("kartlar", "authUid", auth, 1)
                 val docs = queryDocs(query, token)
                 val doc = docs.firstOrNull() ?: error("Bu Firebase hesabına bağlı kart bulunamadı. Kartın authUid alanını kontrol et.")
@@ -423,6 +463,7 @@ class MainActivity : Activity() {
         section("HIZLI İŞLEMLER")
         tileRow("⇄","Para gönder","Transfer",{showTransferDialog()},"♡","Bağış yap","Destek ol",{showDonationDialog()})
         button("▦    QR kod ile ödeme yap") { startQrScan() }
+        if (!isAdmin) button("Yöneticilik iste") { sendAdminRequest() }
         tileRow("↻","Bakiyeyi yenile","Güncel bilgileri al",{loadWallet()},"▤","İşlem geçmişi","Tüm hareketler",{showHistoryScreen()})
         section("HARCAMA ÖZETİ")
         val incomingTotal = history.filter { it.type.contains("Gelen", true) || it.type.contains("artış", true) }.sumOf { it.amount }
