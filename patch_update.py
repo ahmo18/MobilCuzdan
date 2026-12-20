@@ -708,7 +708,7 @@ class MainActivity : Activity() {
                 request(qrFunctions + "/paraIstegiOlustur", "POST", body.toString(), token)
             }) { error ->
                 if (error == null) toast("Para isteği gönderildi.")
-                else toast("İstek gönderilemedi: " + error.message)
+                else showProblem("Para isteği gönderilemedi", error.message ?: "Bilinmeyen sunucu hatası.")
             }
         }
     }
@@ -777,7 +777,7 @@ class MainActivity : Activity() {
                 toast(if (accept) "Para isteği kabul edildi." else "Para isteği reddedildi.")
                 loadWallet()
             } else {
-                toast("İşlem tamamlanamadı: " + error.message)
+                showProblem("İstek yanıtlanamadı", error.message ?: "Bilinmeyen hata.")
                 showMoneyRequests()
             }
         }
@@ -1087,6 +1087,16 @@ class MainActivity : Activity() {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
+    private fun showProblem(title: String, message: String) {
+        runOnUiThread {
+            android.app.AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("Tamam", null)
+                .show()
+        }
+    }
+
     private fun request(url: String, method: String, body: String?, token: String? = null): JSONObject {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.requestMethod = method
@@ -1103,7 +1113,16 @@ class MainActivity : Activity() {
         val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
         conn.disconnect()
         if (code !in 200..299) {
-            val message = try { JSONObject(text).optJSONObject("error")?.optString("message") ?: text } catch (_: Exception) { text }
+            val message = try {
+                val json = JSONObject(text)
+                val nested = json.optJSONObject("error")
+                when {
+                    nested != null -> nested.optString("message", nested.toString())
+                    json.has("error") -> json.optString("error")
+                    json.has("message") -> json.optString("message")
+                    else -> text
+                }
+            } catch (_: Exception) { text.ifBlank { "Sunucu yanıt vermedi." } }
             throw Exception("HTTP " + code + ": " + message)
         }
         return if (text.trim().startsWith("[")) JSONObject().put("array", JSONArray(text)) else if (text.isBlank()) JSONObject() else JSONObject(text)
