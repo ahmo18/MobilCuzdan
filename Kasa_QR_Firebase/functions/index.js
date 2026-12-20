@@ -76,7 +76,7 @@ exports.qrOlustur = onRequest({ region: 'us-central1' }, async (req, res) => {
       durum: 'bekliyor', uid: null,
       olusturulma: admin.firestore.FieldValue.serverTimestamp(), sonKullanma: expiresAt
     });
-    res.json({ islemId: ref.id, qrMetni: 'pospay://pay/' + ref.id, sonKullanma: expiresAt.toMillis() });
+    res.json({ islemId: ref.id, qrMetni: ref.id, sonKullanma: expiresAt.toMillis() });
   } catch (e) { console.error(e); fail(res, 401, 'QR talebi oluşturulamadı.'); }
 });
 
