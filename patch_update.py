@@ -55,6 +55,7 @@ class MainActivity : Activity() {
     private var idToken: String? = null
     private var firebaseUid: String? = null
     private var accountEmail: String? = null
+    private var refreshToken: String? = null
     private var cardUid: String? = null
     private var cardDocument: String? = null
     private var currentBalance = 0.0
@@ -67,7 +68,59 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        showLogin()
+        restoreSession()
+    }
+
+    private fun saveSession(email: String, token: String) {
+        getSharedPreferences("mobil_cuzdan_session", MODE_PRIVATE).edit()
+            .putString("email", email)
+            .putString("refresh_token", token)
+            .apply()
+    }
+
+    private fun clearSession() {
+        getSharedPreferences("mobil_cuzdan_session", MODE_PRIVATE).edit().clear().apply()
+        refreshToken = null
+    }
+
+    private fun restoreSession() {
+        val prefs = getSharedPreferences("mobil_cuzdan_session", MODE_PRIVATE)
+        val savedRefresh = prefs.getString("refresh_token", null)
+        val savedEmail = prefs.getString("email", null)
+        if (savedRefresh.isNullOrBlank() || savedEmail.isNullOrBlank()) {
+            showLogin()
+            return
+        }
+        baseScreen("Oturum açılıyor")
+        note("Kayıtlı güvenli oturum yenileniyor...")
+        thread {
+            try {
+                val connection = URL("https://securetoken.googleapis.com/v1/token?key=" + BuildConfig.FIREBASE_API_KEY)
+                    .openConnection() as HttpURLConnection
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 15000
+                connection.readTimeout = 15000
+                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                connection.doOutput = true
+                val body = "grant_type=refresh_token&refresh_token=" + URLEncoder.encode(savedRefresh, "UTF-8")
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val responseText = stream?.bufferedReader()?.use { it.readText() } ?: ""
+                connection.disconnect()
+                if (code !in 200..299) error("Kayıtlı oturum yenilenemedi.")
+                val result = JSONObject(responseText)
+                idToken = result.getString("id_token")
+                refreshToken = result.optString("refresh_token", savedRefresh)
+                firebaseUid = result.optString("user_id")
+                accountEmail = savedEmail
+                saveSession(savedEmail, refreshToken!!)
+                runOnUiThread { loadWallet() }
+            } catch (_: Exception) {
+                clearSession()
+                runOnUiThread { showLogin() }
+            }
+        }
     }
 
     private fun panel(color: Int, radius: Float = 22f): android.graphics.drawable.Drawable {
@@ -191,8 +244,10 @@ class MainActivity : Activity() {
         section("HESABINA GİRİŞ YAP")
         note("Firebase hesabınla oturum aç.")
         val email = field("E-posta")
+        email.inputType = android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS or android.text.InputType.TYPE_CLASS_TEXT
         val pass = field("Şifre", password = true)
-        root.addView(email, LinearLayout.LayoutParams(-1,116).apply { topMargin=7; bottomMargin=7 }); root.addView(pass, LinearLayout.LayoutParams(-1,116).apply { topMargin=7; bottomMargin=7 })
+        root.addView(email, LinearLayout.LayoutParams(-1,116).apply { topMargin=7; bottomMargin=7 })
+        root.addView(pass, LinearLayout.LayoutParams(-1,116).apply { topMargin=7; bottomMargin=7 })
         val status = TextView(this).apply { textSize=13f; setTextColor(Color.rgb(205,75,75)); setPadding(3,10,3,4) }
         root.addView(status)
         button("Giriş yap  →") {
@@ -201,8 +256,12 @@ class MainActivity : Activity() {
             status.setTextColor(Color.rgb(0,125,135)); status.text="Hesabın kontrol ediliyor..."
             thread {
                 try {
-                    val result=firebaseLogin(e,p); idToken=result.getString("idToken"); accountEmail=e
+                    val result=firebaseLogin(e,p)
+                    idToken=result.getString("idToken")
+                    refreshToken=result.getString("refreshToken")
+                    accountEmail=e
                     firebaseUid=authUid(idToken!!)
+                    if (!refreshToken.isNullOrBlank()) saveSession(e, refreshToken!!)
                     runOnUiThread { loadWallet() }
                 } catch(ex:Exception) { runOnUiThread { status.text="Giriş başarısız: "+ex.message } }
             }
@@ -310,7 +369,7 @@ class MainActivity : Activity() {
         val normalizedEmail = email.trim().lowercase()
         // Python kasa uygulamasıyla aynı yetki kaynağı:
         // Baş yönetici sabit hesabı veya kasa_yetkileri/{email}.rol
-        if (normalizedEmail == "ceylanahmetseyit@gmail.com") return true
+        if (normalizedEmail == "milmetal.sm3@gmail.com") return true
         if (normalizedEmail.isBlank()) return false
         return try {
             val path = apiBase + "/kasa_yetkileri/" + URLEncoder.encode(normalizedEmail, "UTF-8")
@@ -736,6 +795,7 @@ class MainActivity : Activity() {
         button("⇥    Çıkış yap") { logout() }
     }
     private fun logout() {
+        clearSession()
         idToken = null
         firebaseUid = null
         accountEmail = null
@@ -1484,6 +1544,30 @@ if manifest.exists():
 
 gradle = Path("app/build.gradle.kts")
 g = gradle.read_text(encoding="utf-8")
+
+# Kotlin kaynak paketi, Manifest ve Gradle applicationId aynı olmalı.
+g = re.sub(r'namespace\\s*=\\s*"[^"]+"', 'namespace = "com.ahmo18.mobilcuzdan"', g)
+g = re.sub(r'applicationId\\s*=\\s*"[^"]+"', 'applicationId = "com.ahmo18.mobilcuzdan"', g)
+
+# Uygulama Firebase REST API kullanır; google-services.json zorunluluğu yoktur.
+g = re.sub(r'^\\s*id\\("com\\.google\\.gms\\.google-services"\\)\\s*\\n', '', g, flags=re.MULTILINE)
+g = re.sub(r'^\\s*id\\("com\\.google\\.gms\\.google-services"\\)\\s*$', '', g, flags=re.MULTILINE)
+g = re.sub(r'^\\s*implementation\\("com\\.google\\.firebase:[^"]+"\\)\\s*\\n', '', g, flags=re.MULTILINE)
+
+# REST API için gerekli sabitler BuildConfig'e eklenir.
+if "buildConfig = true" not in g:
+    g = re.sub(r'buildFeatures\\s*\\{([^}]*)\\}', lambda m: 'buildFeatures {' + m.group(1) + '\\n        buildConfig = true\\n    }', g, count=1)
+    if "buildConfig = true" not in g:
+        g = g.replace("android {", "android {\\n    buildFeatures { buildConfig = true }", 1)
+default_config = re.search(r'defaultConfig\\s*\\{', g)
+if default_config:
+    insert_at = default_config.end()
+    fields = '''
+        buildConfigField("String", "FIREBASE_PROJECT_ID", "\\"pos-sistemi-8c7be\\"")
+        buildConfigField("String", "FIREBASE_API_KEY", "\\"AIzaSyBl-UGahl57jBcg56fvdRy-6IF2fkM9eU\\"")
+'''
+    if "FIREBASE_PROJECT_ID" not in g:
+        g = g[:insert_at] + fields + g[insert_at:]
 import re
 g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 31', g)
 g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.0"', g)
