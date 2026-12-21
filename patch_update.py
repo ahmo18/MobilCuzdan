@@ -301,6 +301,9 @@ class MainActivity : Activity() {
                         JSONObject().put("email",e).put("password",p).put("returnSecureToken",true).toString()
                     )
                     val token=account.getString("idToken")
+                    val savedRefresh=account.getString("refreshToken")
+                    saveSession(e, savedRefresh)
+                    refreshToken=savedRefresh
                     val auth=account.getString("localId")
                     val existing=queryDocs(query("kartlar","uid",cardId,2),token)
                     val linked=existing.firstOrNull { doc ->
