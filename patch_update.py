@@ -370,8 +370,9 @@ class MainActivity : Activity() {
 
     private fun checkUserRole(token: String, email: String): Boolean {
         val normalizedEmail = email.trim().lowercase()
-        // Python kasa uygulamasıyla aynı yetki kaynağı:
-        // Baş yönetici sabit hesabı veya kasa_yetkileri/{email}.rol
+        // İki sabit yönetici hesabı: baş yönetici ve yönetici.
+        // milmetal hesabı aynı zamanda Python kasa girişinde de kullanılır.
+        if (normalizedEmail == "ceylanahmetseyit@gmail.com") return true
         if (normalizedEmail == "milmetal.sm3@gmail.com") return true
         if (normalizedEmail.isBlank()) return false
         return try {
