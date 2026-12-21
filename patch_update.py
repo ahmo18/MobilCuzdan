@@ -1546,20 +1546,20 @@ gradle = Path("app/build.gradle.kts")
 g = gradle.read_text(encoding="utf-8")
 
 # Kotlin kaynak paketi, Manifest ve Gradle applicationId aynı olmalı.
-g = re.sub(r'namespace\\s*=\\s*"[^"]+"', 'namespace = "com.ahmo18.mobilcuzdan"', g)
-g = re.sub(r'applicationId\\s*=\\s*"[^"]+"', 'applicationId = "com.ahmo18.mobilcuzdan"', g)
+g = re.sub(r'namespace\s*=\s*"[^"]+"', 'namespace = "com.ahmo18.mobilcuzdan"', g)
+g = re.sub(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.ahmo18.mobilcuzdan"', g)
 
 # Uygulama Firebase REST API kullanır; google-services.json zorunluluğu yoktur.
-g = re.sub(r'^\\s*id\\("com\\.google\\.gms\\.google-services"\\)\\s*\\n', '', g, flags=re.MULTILINE)
-g = re.sub(r'^\\s*id\\("com\\.google\\.gms\\.google-services"\\)\\s*$', '', g, flags=re.MULTILINE)
-g = re.sub(r'^\\s*implementation\\("com\\.google\\.firebase:[^"]+"\\)\\s*\\n', '', g, flags=re.MULTILINE)
+g = re.sub(r'^\s*id\("com\.google\.gms\.google-services"\)\s*\n', '', g, flags=re.MULTILINE)
+g = re.sub(r'^\s*id\("com\.google\.gms\.google-services"\)\s*$', '', g, flags=re.MULTILINE)
+g = re.sub(r'^\s*implementation\("com\.google\.firebase:[^"]+"\)\s*\n', '', g, flags=re.MULTILINE)
 
 # REST API için gerekli sabitler BuildConfig'e eklenir.
 if "buildConfig = true" not in g:
-    g = re.sub(r'buildFeatures\\s*\\{([^}]*)\\}', lambda m: 'buildFeatures {' + m.group(1) + '\\n        buildConfig = true\\n    }', g, count=1)
+    g = re.sub(r'buildFeatures\s*\{([^}]*)\}', lambda m: 'buildFeatures {' + m.group(1) + '\n        buildConfig = true\n    }', g, count=1)
     if "buildConfig = true" not in g:
-        g = g.replace("android {", "android {\\n    buildFeatures { buildConfig = true }", 1)
-default_config = re.search(r'defaultConfig\\s*\\{', g)
+        g = g.replace("android {", "android {\n    buildFeatures { buildConfig = true }", 1)
+default_config = re.search(r'defaultConfig\s*\{', g)
 if default_config:
     insert_at = default_config.end()
     fields = '''
