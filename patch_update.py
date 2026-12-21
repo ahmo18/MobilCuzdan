@@ -566,22 +566,49 @@ class MainActivity : Activity() {
         thread {
             try {
                 val token = idToken ?: error("Oturum bulunamadı.")
-                val info = request(qrFunctions + "/qrBilgi", "POST",
-                    JSONObject().put("islemId", islemId).toString(), token)
-                val amount = info.optDouble("tutar", Double.NaN)
-                if (!amount.isFinite() || amount <= 0.0) error("QR ödeme tutarı okunamadı.")
-                val cashier = info.optString("kasaAdi", "Kasa")
+                val info = request(apiBase + "/qr_odemeler/" + URLEncoder.encode(islemId, "UTF-8"),
+                    "GET", null, token)
+                val fields = info.optJSONObject("fields") ?: error("QR belgesi okunamadı.")
+                val status = stringValue(fields, "durum")
+                val expiryText = fields.optJSONObject("sonKullanma")?.optString("timestampValue") ?: ""
+                val expiry = try { Instant.parse(expiryText).toEpochMilli() } catch (_: Exception) { 0L }
+                val amount = numberValue(fields, "tutar")
+                val cashier = stringValue(fields, "kasaAdi").ifBlank { "Kasa" }
+                val cashierId = stringValue(fields, "kasaId")
+                if (status != "bekliyor") error("Bu QR isteği artık geçerli değil.")
+                if (expiry <= System.currentTimeMillis()) {
+                    patchFields(info.getString("name"), JSONObject().put("durum", strField("suresi_doldu")), listOf("durum"), token)
+                    error("QR kodunun süresi dolmuş.")
+                }
+                if (!amount.isFinite() || amount <= 0.0 || cashierId.isBlank()) error("QR ödeme bilgileri geçersiz.")
+                // Okutulma bilgisi aynı belgeye yazılır; kasa uygulaması bunu anında/polling ile görür.
+                patchFields(info.getString("name"), JSONObject().put("durum", strField("onay_bekliyor")),
+                    listOf("durum"), token)
                 runOnUiThread {
                     android.app.AlertDialog.Builder(this)
                         .setTitle("QR ile ödeme")
                         .setMessage(cashier + "\nTutar: " + String.format("%.2f ₺", amount))
-                        .setNegativeButton("İptal", null)
+                        .setNegativeButton("Reddet") { _, _ ->
+                            thread {
+                                try {
+                                    val currentToken = idToken ?: error("Oturum kapatılmış.")
+                                    val latest = request(apiBase + "/qr_odemeler/" + URLEncoder.encode(islemId, "UTF-8"), "GET", null, currentToken)
+                                    val latestFields = latest.optJSONObject("fields") ?: error("QR belgesi okunamadı.")
+                                    if (stringValue(latestFields, "durum") == "onay_bekliyor") {
+                                        patchFields(latest.getString("name"),
+                                            JSONObject().put("durum", strField("reddedildi")).put("uid", strField(firebaseUid ?: "")),
+                                            listOf("durum", "uid"), currentToken)
+                                    }
+                                    runOnUiThread { toast("Ödeme reddedildi.") }
+                                } catch (e: Exception) {
+                                    runOnUiThread { toast("İşlem yanıtlanamadı: " + (e.message ?: "Bilinmeyen hata")) }
+                                }
+                            }
+                        }
                         .setPositiveButton("Ödemeyi onayla") { _, _ ->
                             thread {
                                 try {
-                                    request(qrFunctions + "/qrOdemeOnayla", "POST",
-                                        JSONObject().put("islemId", islemId).toString(),
-                                        idToken ?: error("Oturum kapatılmış."))
+                                    completeQrPayment(islemId)
                                     runOnUiThread { toast("QR ödeme başarıyla tamamlandı."); loadWallet() }
                                 } catch (e: Exception) {
                                     runOnUiThread { toast("Ödeme başarısız: " + (e.message ?: "Bilinmeyen hata")) }
@@ -593,6 +620,85 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread { toast("QR okunamadı: " + (e.message ?: "Bilinmeyen hata")) }
             }
+        }
+    }
+
+    private fun completeQrPayment(islemId: String) {
+        val token = idToken ?: error("Oturum bulunamadı.")
+        val cardName = cardDocument ?: error("Hesabına bağlı kart bulunamadı.")
+        val txStart = request(apiBase + ":beginTransaction", "POST",
+            JSONObject().put("options", JSONObject().put("readWrite", JSONObject())).toString(), token)
+        val transactionId = txStart.getString("transaction")
+        val txQuery = "?transaction=" + URLEncoder.encode(transactionId, "UTF-8")
+        try {
+            val qr = request(apiBase + "/qr_odemeler/" + URLEncoder.encode(islemId, "UTF-8") + txQuery, "GET", null, token)
+            val qrFields = qr.optJSONObject("fields") ?: error("QR belgesi bulunamadı.")
+            val state = stringValue(qrFields, "durum")
+            if (state != "onay_bekliyor" && state != "bekliyor") error("QR isteği başka bir işlem tarafından yanıtlanmış.")
+            val expiryText = qrFields.optJSONObject("sonKullanma")?.optString("timestampValue") ?: ""
+            val expiry = try { Instant.parse(expiryText).toEpochMilli() } catch (_: Exception) { 0L }
+            if (expiry <= System.currentTimeMillis()) error("QR kodunun süresi dolmuş.")
+            val amount = numberValue(qrFields, "tutar")
+            val change = numberValue(qrFields, "fark")
+            val changeTarget = stringValue(qrFields, "farkHedefi")
+            val cashierId = stringValue(qrFields, "kasaId")
+            if (!amount.isFinite() || amount <= 0.0 || !change.isFinite() || change < 0.0) error("Ödeme tutarı geçersiz.")
+
+            val card = request("https://firestore.googleapis.com/v1/" + cardName + txQuery, "GET", null, token)
+            val cardFields = card.optJSONObject("fields") ?: error("Cüzdan kartı okunamadı.")
+            if (stringValue(cardFields, "authUid") != (firebaseUid ?: "")) error("Bu kart oturum açan hesaba ait değil.")
+            if (cardFields.has("aktif") && !cardFields.optJSONObject("aktif").optBoolean("booleanValue", true)) error("Cüzdan kartı devre dışı.")
+            val oldBalance = numberValue(cardFields, "bakiye")
+            if (oldBalance + 0.000001 < amount) error("Cüzdan bakiyesi yetersiz.")
+            val newBalance = kotlin.math.round((oldBalance - amount + if (changeTarget == "kart") change else 0.0) * 100.0) / 100.0
+            val uid = firebaseUid ?: error("Kullanıcı kimliği bulunamadı.")
+            val now = Instant.now()
+            val date = now.toString().substring(0, 10)
+            val time = now.toString().substring(11, 19)
+
+            val writes = JSONArray()
+            writes.put(updateWrite(cardName,
+                JSONObject().put("bakiye", numField(newBalance)), listOf("bakiye")))
+            val qrUpdates = JSONObject()
+                .put("durum", strField("odendi"))
+                .put("uid", strField(uid))
+                .put("odemeZamani", timeField())
+            writes.put(updateWrite(qr.getString("name"), qrUpdates, listOf("durum", "uid", "odemeZamani")))
+
+            if (changeTarget == "kasa" && change > 0.0) {
+                val kasaUrl = apiBase + "/kasalar/" + URLEncoder.encode(cashierId, "UTF-8") + txQuery
+                val kasa = request(kasaUrl, "GET", null, token)
+                val kasaFields = kasa.optJSONObject("fields") ?: error("Kasa kaydı bulunamadı.")
+                val oldCashChange = numberValue(kasaFields, "kasaKusuratBakiye")
+                val newCashChange = kotlin.math.round((oldCashChange + change) * 100.0) / 100.0
+                writes.put(updateWrite(kasa.getString("name"),
+                    JSONObject().put("kasaKusuratBakiye", numField(newCashChange)),
+                    listOf("kasaKusuratBakiye")))
+            }
+
+            val txId = "qr_" + System.currentTimeMillis().toString() + "_" + (0..999999).random()
+            val txName = "projects/" + BuildConfig.FIREBASE_PROJECT_ID +
+                "/databases/(default)/documents/islemler/" + txId
+            val txFields = JSONObject()
+                .put("uid", strField(uid))
+                .put("islem", strField("QR ALIŞVERİŞ"))
+                .put("miktar", numField(amount))
+                .put("bakiye", numField(newBalance))
+                .put("aciklama", strField("QR işlem: " + islemId))
+                .put("tarih", strField(date))
+                .put("saat", strField(time))
+            writes.put(JSONObject()
+                .put("update", JSONObject().put("name", txName).put("fields", txFields))
+                .put("currentDocument", JSONObject().put("exists", false)))
+
+            request(apiBase + ":commit", "POST",
+                JSONObject().put("writes", writes).put("transaction", transactionId).toString(), token)
+        } catch (e: Exception) {
+            try {
+                request(apiBase + ":rollback", "POST",
+                    JSONObject().put("transaction", transactionId).toString(), token)
+            } catch (_: Exception) {}
+            throw e
         }
     }
 
