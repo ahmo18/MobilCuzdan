@@ -644,8 +644,12 @@ class MainActivity : Activity() {
                 }
                 if (!amount.isFinite() || amount <= 0.0 || cashierId.isBlank()) error("QR ödeme bilgileri geçersiz.")
                 // Okutulma bilgisi aynı belgeye yazılır; kasa uygulaması bunu anında/polling ile görür.
-                patchFields(info.getString("name"), JSONObject().put("durum", strField("onay_bekliyor")),
-                    listOf("durum"), token)
+                // QR'ı okutan hesabın UID'sini de kaydet. Firestore kuralları
+                // yalnızca kendi UID'sini belgeye yazan kullanıcıya güncelleme izni verir.
+                patchFields(info.getString("name"),
+                    JSONObject().put("durum", strField("onay_bekliyor"))
+                        .put("uid", strField(firebaseUid ?: "")),
+                    listOf("durum", "uid"), token)
                 runOnUiThread {
                     android.app.AlertDialog.Builder(this)
                         .setTitle("QR ile ödeme")
