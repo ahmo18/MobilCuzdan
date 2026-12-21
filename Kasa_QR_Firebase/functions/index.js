@@ -4,7 +4,7 @@ const crypto = require('crypto');
 
 admin.initializeApp();
 const db = admin.firestore();
-const KASA_ACCESS_CODE = 'KasaKasaSöylemeBana';
+const KASA_ACCESS_CODE = process.env.KASA_ACCESS_CODE || '';
 const cors = (req, res) => {
   res.set('Access-Control-Allow-Origin', '*');
   res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
