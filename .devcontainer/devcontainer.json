@@ -1,0 +1,36 @@
+{
+  "name": "MobilCuzdan Linux",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.11-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "20"
+    },
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "17",
+      "jdkDistro": "ms"
+    }
+  },
+  "forwardPorts": [4000, 5001, 8080, 9099, 9199],
+  "portsAttributes": {
+    "4000": {
+      "label": "Firebase Emulator UI",
+      "onAutoForward": "notify"
+    },
+    "5001": {
+      "label": "Firebase Functions Emulator",
+      "onAutoForward": "notify"
+    },
+    "8080": {
+      "label": "Firebase Hosting Emulator",
+      "onAutoForward": "notify"
+    },
+    "9099": {
+      "label": "Firebase Auth Emulator",
+      "onAutoForward": "notify"
+    },
+    "9199": {
+      "label": "Firebase Storage Emulator",
+      "onAutoForward": "notify"
+    }
+  }
+}
