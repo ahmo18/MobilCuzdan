@@ -58,7 +58,6 @@ class MainActivity : Activity() {
     private var cardUid: String? = null
     private var cardDocument: String? = null
     private var currentBalance = 0.0
-    private val qrFunctions = "https://us-central1-pos-sistemi-8c7be.cloudfunctions.net"
     private var isAdmin = false
     private lateinit var root: LinearLayout
     private val purple = Color.rgb(0, 150, 160)
@@ -811,8 +810,21 @@ class MainActivity : Activity() {
             if (value == null || !value.isFinite() || value <= 0.0) { toast("Geçerli bir tutar gir."); return@AlertDialogBuilder }
             runTask({
                 val token = idToken ?: error("Oturum bulunamadı.")
-                val body = JSONObject().put("aliciUid", uid).put("tutar", value)
-                request(qrFunctions + "/paraIstegiOlustur", "POST", body.toString(), token)
+                val ownCards = queryDocs(query("kartlar", "uid", cardUid ?: error("Kart bulunamadı."), 2), token)
+                val ownCard = ownCards.firstOrNull {
+                    stringValue(it.optJSONObject("fields") ?: JSONObject(), "authUid") == (firebaseUid ?: "")
+                } ?: error("Hesabına bağlı kart bulunamadı.")
+                val recipients = queryDocs(query("kartlar", "uid", uid, 2), token)
+                if (recipients.isEmpty()) error("Alıcı cüzdanı bulunamadı.")
+                val recipientFields = recipients.first().optJSONObject("fields") ?: JSONObject()
+                if (recipientFields.optJSONObject("aktif")?.optBoolean("booleanValue", true) == false) error("Alıcı cüzdanı pasif.")
+                val requestFields = JSONObject()
+                    .put("gonderenUid", strField(cardUid ?: ""))
+                    .put("aliciUid", strField(uid))
+                    .put("tutar", numField(value))
+                    .put("durum", strField("bekliyor"))
+                    .put("olusturulma", timeField())
+                createDocument("para_istekleri", requestFields)
             }) { error ->
                 if (error == null) toast("Para isteği gönderildi.")
                 else showProblem("Para isteği gönderilemedi", error.message ?: "Bilinmeyen sunucu hatası.")
@@ -833,9 +845,22 @@ class MainActivity : Activity() {
         thread {
             try {
                 val token = idToken ?: error("Oturum bulunamadı.")
-                val data = request(qrFunctions + "/paraIstekleri", "GET", null, token)
-                val incoming = data.optJSONArray("gelen") ?: JSONArray()
-                val outgoing = data.optJSONArray("giden") ?: JSONArray()
+                val ownUid = cardUid ?: error("Kart bulunamadı.")
+                val incomingDocs = queryDocs(query("para_istekleri", "aliciUid", ownUid, 50), token)
+                val outgoingDocs = queryDocs(query("para_istekleri", "gonderenUid", ownUid, 50), token)
+                val incoming = JSONArray()
+                val outgoing = JSONArray()
+                fun pack(doc: JSONObject): JSONObject {
+                    val f = doc.optJSONObject("fields") ?: JSONObject()
+                    return JSONObject()
+                        .put("id", doc.optString("name").substringAfterLast("/"))
+                        .put("tutar", numberValue(f, "tutar"))
+                        .put("durum", stringValue(f, "durum"))
+                        .put("gonderenUid", stringValue(f, "gonderenUid"))
+                        .put("aliciUid", stringValue(f, "aliciUid"))
+                }
+                incomingDocs.forEach { incoming.put(pack(it)) }
+                outgoingDocs.forEach { outgoing.put(pack(it)) }
                 runOnUiThread {
                     root.removeView(status)
                     section("GELEN İSTEKLER")
@@ -866,11 +891,7 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    status.text = "İstekler yüklenemedi."
-                    showProblem(
-                        "Para istekleri alınamadı",
-                        (e.message ?: "Bilinmeyen hata") + "\n\nHTTP 404, ilgili Firebase fonksiyonunun henüz dağıtılmadığını gösterebilir."
-                    )
+                    status.text = "İstekler yüklenemedi: " + (e.message ?: "Bilinmeyen hata")
                     button("Tekrar dene") { showMoneyRequests() }
                     button("←  Cüzdana dön") { loadWallet() }
                 }
@@ -881,8 +902,79 @@ class MainActivity : Activity() {
     private fun answerMoneyRequest(requestId: String, accept: Boolean) {
         runTask({
             val token = idToken ?: error("Oturum bulunamadı.")
-            val body = JSONObject().put("istekId", requestId).put("kabul", accept)
-            request(qrFunctions + "/paraIstegiCevapla", "POST", body.toString(), token)
+            val ownUid = cardUid ?: error("Kart bulunamadı.")
+            val ownCardName = cardDocument ?: error("Kart belgesi bulunamadı.")
+            val requestUrl = apiBase + "/para_istekleri/" + URLEncoder.encode(requestId, "UTF-8")
+            val initial = request(requestUrl, "GET", null, token)
+            val initialFields = initial.optJSONObject("fields") ?: error("Para isteği bulunamadı.")
+            val senderUid = stringValue(initialFields, "gonderenUid")
+            if (stringValue(initialFields, "aliciUid") != ownUid) error("Bu isteği yanıtlama yetkin yok.")
+            if (stringValue(initialFields, "durum") != "bekliyor") error("Bu istek daha önce yanıtlanmış.")
+            val senderDocs = queryDocs(query("kartlar", "uid", senderUid, 2), token)
+            val senderCard = senderDocs.firstOrNull() ?: error("İsteği gönderenin cüzdanı bulunamadı.")
+            val senderCardName = senderCard.optString("name")
+            if (senderCardName.isBlank()) error("Gönderen kart belgesi okunamadı.")
+
+            val txStart = request(apiBase + ":beginTransaction", "POST",
+                JSONObject().put("options", JSONObject().put("readWrite", JSONObject())).toString(), token)
+            val transactionId = txStart.getString("transaction")
+            val txQuery = "?transaction=" + URLEncoder.encode(transactionId, "UTF-8")
+            try {
+                val freshRequest = request(requestUrl + txQuery, "GET", null, token)
+                val freshFields = freshRequest.optJSONObject("fields") ?: error("Para isteği bulunamadı.")
+                if (stringValue(freshFields, "durum") != "bekliyor") error("Bu istek daha önce yanıtlanmış.")
+                if (stringValue(freshFields, "aliciUid") != ownUid) error("Bu isteği yanıtlama yetkin yok.")
+                val writes = JSONArray()
+                val state = if (accept) "onaylandi" else "reddedildi"
+                if (accept) {
+                    val senderFresh = request("https://firestore.googleapis.com/v1/" + senderCardName + txQuery, "GET", null, token)
+                    val payerFresh = request("https://firestore.googleapis.com/v1/" + ownCardName + txQuery, "GET", null, token)
+                    val senderFields = senderFresh.optJSONObject("fields") ?: error("Gönderen kartı okunamadı.")
+                    val payerFields = payerFresh.optJSONObject("fields") ?: error("Ödeyen kartı okunamadı.")
+                    val amount = numberValue(freshFields, "tutar")
+                    val senderBalance = numberValue(senderFields, "bakiye")
+                    val payerBalance = numberValue(payerFields, "bakiye")
+                    if (!amount.isFinite() || amount <= 0.0) error("İstek tutarı geçersiz.")
+                    if (payerBalance + 0.000001 < amount) error("Gönderen kullanıcının bakiyesi yetersiz.")
+                    val senderNext = kotlin.math.round((senderBalance + amount) * 100.0) / 100.0
+                    val payerNext = kotlin.math.round((payerBalance - amount) * 100.0) / 100.0
+                    writes.put(updateWrite(senderCardName, JSONObject().put("bakiye", numField(senderNext)), listOf("bakiye")))
+                    writes.put(updateWrite(ownCardName, JSONObject().put("bakiye", numField(payerNext)), listOf("bakiye")))
+                    val now = Instant.now()
+                    val date = now.toString().substring(0, 10)
+                    val time = now.toString().substring(11, 19)
+                    fun transactionWrite(uid: String, type: String, balance: Double, description: String): JSONObject {
+                        val id = "pr_" + System.currentTimeMillis().toString() + "_" + (0..999999).random()
+                        val name = "projects/" + BuildConfig.FIREBASE_PROJECT_ID +
+                            "/databases/(default)/documents/islemler/" + id
+                        val fields = JSONObject()
+                            .put("uid", strField(uid))
+                            .put("islem", strField(type))
+                            .put("miktar", numField(amount))
+                            .put("bakiye", numField(balance))
+                            .put("aciklama", strField(description))
+                            .put("tarih", strField(date))
+                            .put("saat", strField(time))
+                        return JSONObject()
+                            .put("update", JSONObject().put("name", name).put("fields", fields))
+                            .put("currentDocument", JSONObject().put("exists", false))
+                    }
+                    writes.put(transactionWrite(senderUid, "Gelen para isteği ödemesi", senderNext, "Ödeyen: " + ownUid))
+                    writes.put(transactionWrite(ownUid, "Giden para isteği ödemesi", payerNext, "Para isteği: " + senderUid))
+                }
+                val answerFields = JSONObject()
+                    .put("durum", strField(state))
+                    .put("yanitZamani", timeField())
+                writes.put(updateWrite(freshRequest.getString("name"), answerFields, listOf("durum", "yanitZamani")))
+                request(apiBase + ":commit", "POST",
+                    JSONObject().put("writes", writes).put("transaction", transactionId).toString(), token)
+            } catch (e: Exception) {
+                try {
+                    request(apiBase + ":rollback", "POST",
+                        JSONObject().put("transaction", transactionId).toString(), token)
+                } catch (_: Exception) {}
+                throw e
+            }
         }) { error ->
             if (error == null) {
                 toast(if (accept) "Para isteği kabul edildi." else "Para isteği reddedildi.")
