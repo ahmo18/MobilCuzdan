@@ -647,7 +647,8 @@ class MainActivity : Activity() {
             val card = request("https://firestore.googleapis.com/v1/" + cardName + txQuery, "GET", null, token)
             val cardFields = card.optJSONObject("fields") ?: error("Cüzdan kartı okunamadı.")
             if (stringValue(cardFields, "authUid") != (firebaseUid ?: "")) error("Bu kart oturum açan hesaba ait değil.")
-            if (cardFields.has("aktif") && !cardFields.optJSONObject("aktif").optBoolean("booleanValue", true)) error("Cüzdan kartı devre dışı.")
+            val activeField = cardFields.optJSONObject("aktif")
+            if (activeField != null && activeField.has("booleanValue") && !activeField.optBoolean("booleanValue")) error("Cüzdan kartı devre dışı.")
             val oldBalance = numberValue(cardFields, "bakiye")
             if (oldBalance + 0.000001 < amount) error("Cüzdan bakiyesi yetersiz.")
             val newBalance = kotlin.math.round((oldBalance - amount + if (changeTarget == "kart") change else 0.0) * 100.0) / 100.0
