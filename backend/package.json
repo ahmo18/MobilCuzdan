@@ -1,0 +1,17 @@
+{
+  "name": "mobilcuzdan-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MobilCuzdan API backed by Firebase Admin and Firestore",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": "20.x"
+  },
+  "dependencies": {
+    "express": "4.21.2",
+    "firebase-admin": "^12.7.0"
+  }
+}
