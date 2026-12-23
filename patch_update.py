@@ -1,6 +1,6 @@
 from pathlib import Path
 
-# 2.2: replace the demo activity with the expanded wallet/admin experience.
+# 3.4: public-facing labels cleaned for release.
 source = r'''package com.ahmo18.mobilcuzdan
 
 import android.app.Activity
@@ -295,7 +295,7 @@ class MainActivity : Activity() {
             }
         }
         button("Yeni hesap oluştur") { showRegister() }
-        note("Mobil Cüzdan • Demo sürümü",11f)
+        note("Mobil Cüzdan",11f)
     }
 
     private fun showRegister() {
@@ -575,7 +575,7 @@ class MainActivity : Activity() {
         }
         button("⇥    Oturumu kapat") { logout() }
         bottomNav()
-        note("Mobil Cüzdan • 3.0 Demo",10f)
+        note("Mobil Cüzdan",10f)
     }
     private fun addTransactionCard(item: TransactionItem, compact: Boolean) {
         val outgoing = item.type.contains("Giden", true) || item.type.contains("Bağış", true) || item.type.contains("azalış", true)
@@ -784,7 +784,7 @@ class MainActivity : Activity() {
             addView(recipient)
             addView(amount)
         }
-        AlertDialogBuilder("Para gönder", "Demo transferi: alıcının kart UID'sini gir.", layout) {
+        AlertDialogBuilder("Para gönder", "Alıcının kart UID'sini gir.", layout) {
             val value = amount.text.toString().replace(',', '.').toDoubleOrNull()
             val target = recipient.text.toString().trim()
             if (target.isBlank() || value == null || value <= 0) {
@@ -1027,7 +1027,7 @@ class MainActivity : Activity() {
             addView(amount)
             addView(cause)
         }
-        AlertDialogBuilder("Bağış yap", "Bu işlem demo bağışı olarak kaydedilir.", layout) {
+        AlertDialogBuilder("Bağış yap", "Bağış işlemi olarak kaydedilir.", layout) {
             val value = amount.text.toString().replace(',', '.').toDoubleOrNull()
             if (value == null || value <= 0) toast("Geçerli bir tutar gir.")
             else donate(value, cause.selectedItem.toString())
@@ -1042,7 +1042,7 @@ class MainActivity : Activity() {
             val timestamp = Instant.now().toString()
             val writes = JSONArray()
             writes.put(updateWrite(cardDocument ?: error("Kart belgesi bulunamadı."), JSONObject().put("bakiye", numField(next)), listOf("bakiye")))
-            writes.put(updateWrite(newDocumentName("islemler"), transactionFields(cardUid!!, "Bağış", amount, cause + " (demo)", next, timestamp)))
+            writes.put(updateWrite(newDocumentName("islemler"), transactionFields(cardUid!!, "Bağış", amount, cause, next, timestamp)))
             writes.put(updateWrite(newDocumentName("bagislar"), JSONObject()
                 .put("uid", strField(cardUid!!))
                 .put("kategori", strField(cause))
@@ -1051,7 +1051,7 @@ class MainActivity : Activity() {
             commitWrites(writes, token)
         }) { error ->
             if (error == null) {
-                toast("Bağış demo kaydı oluşturuldu.")
+                toast("Bağış kaydı oluşturuldu.")
                 loadWallet()
             } else toast("Bağış yapılamadı: " + error.message)
         }
@@ -1076,7 +1076,7 @@ class MainActivity : Activity() {
                     cardBox("Kayıtlı kart\n"+cards.size)
                     cardBox("Toplam cüzdan bakiyesi\n"+String.format("%.2f ₺",total))
                     cardBox("Kaydedilen işlem\n"+tx.size)
-                    cardBox("Demo bağış toplamı\n"+String.format("%.2f ₺",donations))
+                    cardBox("Bağış toplamı\n"+String.format("%.2f ₺",donations))
                     section("YÖNETİM ARAÇLARI")
                     button("♙    Kullanıcıları yönet") { showUsers() }
                     button("✉    Yöneticilik başvuruları") { showAdminRequests() }
@@ -1565,8 +1565,8 @@ if default_config:
     if "FIREBASE_PROJECT_ID" not in g:
         g = g[:insert_at] + fields + g[insert_at:]
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 34', g)
-g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.3"', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 35', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.4"', g)
 gradle.write_text(g, encoding="utf-8")
 if 'com.journeyapps:zxing-android-embedded' not in g:
     g = g.replace('dependencies {', 'dependencies {\n    implementation("com.journeyapps:zxing-android-embedded:4.3.0")', 1)
