@@ -29,11 +29,13 @@ jobs:
         run: python3 patch_update.py
       - name: APK derle
         run: gradle assembleDebug
+      - name: APK dosyasını yayın adıyla hazırla
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/MobilCuzdan.apk
       - name: APK dosyasını yayınla
         uses: actions/upload-artifact@v4
         with:
           name: MobilCuzdan-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/MobilCuzdan.apk
 
 # 2.2 release build trigger
 
