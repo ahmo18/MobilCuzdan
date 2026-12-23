@@ -58,7 +58,7 @@ private class ParticleGradientDrawable : android.graphics.drawable.Drawable() {
             val cy = b.top + h * y
             canvas.drawRect(cx-size,cy-size,cx+size,cy+size,paint)
         }
-        if (animating && isVisible) scheduleSelf(frame, android.os.SystemClock.uptimeMillis() + 33L)
+        if (animating && isVisible) scheduleSelf(frame, android.os.SystemClock.uptimeMillis() + 16L)
     }
 
     override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
@@ -197,7 +197,7 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply {
             isFillViewport = true
             overScrollMode = ScrollView.OVER_SCROLL_NEVER
-            setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
+            // Donanım hızlandırması açık kalsın; yazılımsal çizim kaydırmayı yavaşlatıyordu.
             background = ParticleGradientDrawable()
             addView(root)
         })
@@ -1565,8 +1565,8 @@ if default_config:
     if "FIREBASE_PROJECT_ID" not in g:
         g = g[:insert_at] + fields + g[insert_at:]
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 33', g)
-g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.2"', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 34', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.3"', g)
 gradle.write_text(g, encoding="utf-8")
 if 'com.journeyapps:zxing-android-embedded' not in g:
     g = g.replace('dependencies {', 'dependencies {\n    implementation("com.journeyapps:zxing-android-embedded:4.3.0")', 1)
@@ -1577,7 +1577,7 @@ if "com.google.android.gms:play-services-code-scanner" not in g:
 if "com.journeyapps:zxing-android-embedded" not in g:
     g += '\ndependencies { implementation("com.journeyapps:zxing-android-embedded:4.3.0") }\n'
     gradle.write_text(g, encoding="utf-8")
-print("Mobil Cüzdan 3.2 sürümü yazıldı.")
+print("Mobil Cüzdan 3.3 sürümü yazıldı.")
 
 # Explicit standalone dependency block: the original Gradle file may not contain a standard dependencies block.
 with gradle.open("a", encoding="utf-8") as f:
