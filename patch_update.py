@@ -1257,7 +1257,14 @@ class MainActivity : Activity() {
     private data class TransactionItem(val type: String, val amount: Double, val description: String, val date: String)
 
     private fun loadHistory(token: String, uid: String): List<TransactionItem> {
-        val docs = queryDocs(query("islemler", "uid", uid, 30), token)
+        // Yeni QR kayıtları kart UID'siyle, eski sürüm kayıtları Firebase Auth UID'siyle yazılmıştı.
+        // İkisini de okuyup aynı belgeyi iki kez göstermiyoruz.
+        val byCardUid = queryDocs(query("islemler", "uid", uid, 100), token)
+        val auth = firebaseUid.orEmpty()
+        val byLegacyAuthUid = if (auth.isNotBlank() && auth != uid) {
+            queryDocs(query("islemler", "uid", auth, 100), token)
+        } else emptyList()
+        val docs = (byCardUid + byLegacyAuthUid).distinctBy { it.optString("name") }
         return docs.map { doc ->
             val f = doc.optJSONObject("fields") ?: JSONObject()
             val type = stringValue(f, "islem").ifBlank { "İşlem" }
