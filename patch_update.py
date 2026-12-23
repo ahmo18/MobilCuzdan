@@ -30,22 +30,43 @@ private class ParticleGradientDrawable : android.graphics.drawable.Drawable() {
         floatArrayOf(.84f,.81f,2.2f), floatArrayOf(.42f,.91f,1.4f),
         floatArrayOf(.18f,.96f,1.8f), floatArrayOf(.96f,.94f,1.3f)
     )
+    private val frame = Runnable { invalidateSelf() }
+    private var animating = true
+
     override fun draw(canvas: android.graphics.Canvas) {
         val b = bounds
+        val w = b.width().toFloat().coerceAtLeast(1f)
         val h = b.height().toFloat().coerceAtLeast(1f)
+        val t = android.os.SystemClock.uptimeMillis() / 1000.0
         paint.shader = android.graphics.LinearGradient(0f,0f,0f,h,
             intArrayOf(Color.rgb(38,105,238),Color.rgb(23,58,157),Color.rgb(8,22,72)),
             floatArrayOf(0f,.52f,1f),android.graphics.Shader.TileMode.CLAMP)
         canvas.drawRect(b,paint)
         paint.shader = null
+
         particles.forEachIndexed { i,p ->
-            paint.color = if(i%3==0) Color.argb(105,255,255,255) else Color.argb(75,190,215,255)
-            val size = p[2] * b.width() * .01f
-            val cx = b.left+b.width()*p[0]
-            val cy = b.top+h*p[1]
+            // Parçacıklar yavaşça süzülürken parlaklıkları da hafifçe değişir.
+            val phase = t * (0.42 + (i % 4) * 0.09) + i * 1.7
+            val x = (p[0] + kotlin.math.sin(phase) * 0.012).toFloat()
+            val y = (p[1] + kotlin.math.cos(phase * 0.72) * 0.018).toFloat()
+            val pulse = (0.72 + 0.28 * kotlin.math.sin(phase * 1.35)).toFloat()
+            val baseAlpha = if (i % 3 == 0) 112 else 82
+            paint.color = Color.argb((baseAlpha * pulse).toInt(),255,255,255)
+            val size = p[2] * w * .01f
+            val cx = b.left + w * x
+            val cy = b.top + h * y
             canvas.drawRect(cx-size,cy-size,cx+size,cy+size,paint)
         }
+        if (animating && isVisible) scheduleSelf(frame, android.os.SystemClock.uptimeMillis() + 33L)
     }
+
+    override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
+        val changed = super.setVisible(visible, restart)
+        animating = visible
+        if (visible) invalidateSelf() else unscheduleSelf(frame)
+        return changed
+    }
+
     override fun setAlpha(alpha:Int) { paint.alpha=alpha }
     override fun setColorFilter(filter:android.graphics.ColorFilter?) { paint.colorFilter=filter }
     override fun getOpacity():Int = android.graphics.PixelFormat.OPAQUE
@@ -1537,8 +1558,8 @@ if default_config:
     if "FIREBASE_PROJECT_ID" not in g:
         g = g[:insert_at] + fields + g[insert_at:]
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 31', g)
-g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.0"', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 32', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.1"', g)
 gradle.write_text(g, encoding="utf-8")
 if 'com.journeyapps:zxing-android-embedded' not in g:
     g = g.replace('dependencies {', 'dependencies {\n    implementation("com.journeyapps:zxing-android-embedded:4.3.0")', 1)
