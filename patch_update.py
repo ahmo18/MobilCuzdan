@@ -21,23 +21,25 @@ import kotlin.concurrent.thread
 
 private class ParticleGradientDrawable : android.graphics.drawable.Drawable() {
     private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    // x, başlangıç y konumu, boyut, yukarı çıkış hızı
     private val particles = arrayOf(
-        floatArrayOf(.08f,.08f,2.2f), floatArrayOf(.22f,.16f,1.4f),
-        floatArrayOf(.81f,.10f,2.0f), floatArrayOf(.93f,.23f,1.3f),
-        floatArrayOf(.12f,.38f,1.5f), floatArrayOf(.72f,.32f,2.4f),
-        floatArrayOf(.89f,.49f,1.8f), floatArrayOf(.31f,.57f,1.2f),
-        floatArrayOf(.06f,.72f,2.0f), floatArrayOf(.64f,.68f,1.5f),
-        floatArrayOf(.84f,.81f,2.2f), floatArrayOf(.42f,.91f,1.4f),
-        floatArrayOf(.18f,.96f,1.8f), floatArrayOf(.96f,.94f,1.3f)
+        floatArrayOf(.08f,.08f,2.2f,.035f), floatArrayOf(.22f,.16f,1.4f,.050f),
+        floatArrayOf(.81f,.10f,2.0f,.040f), floatArrayOf(.93f,.23f,1.3f,.055f),
+        floatArrayOf(.12f,.38f,1.5f,.045f), floatArrayOf(.72f,.32f,2.4f,.032f),
+        floatArrayOf(.89f,.49f,1.8f,.048f), floatArrayOf(.31f,.57f,1.2f,.060f),
+        floatArrayOf(.06f,.72f,2.0f,.038f), floatArrayOf(.64f,.68f,1.5f,.052f),
+        floatArrayOf(.84f,.81f,2.2f,.034f), floatArrayOf(.42f,.91f,1.4f,.058f),
+        floatArrayOf(.18f,.96f,1.8f,.043f), floatArrayOf(.96f,.94f,1.3f,.050f)
     )
     private val frame = Runnable { invalidateSelf() }
     private var animating = true
+    private var startTime = android.os.SystemClock.uptimeMillis()
 
     override fun draw(canvas: android.graphics.Canvas) {
         val b = bounds
         val w = b.width().toFloat().coerceAtLeast(1f)
         val h = b.height().toFloat().coerceAtLeast(1f)
-        val t = android.os.SystemClock.uptimeMillis() / 1000.0
+        val t = (android.os.SystemClock.uptimeMillis() - startTime) / 1000.0
         paint.shader = android.graphics.LinearGradient(0f,0f,0f,h,
             intArrayOf(Color.rgb(38,105,238),Color.rgb(23,58,157),Color.rgb(8,22,72)),
             floatArrayOf(0f,.52f,1f),android.graphics.Shader.TileMode.CLAMP)
@@ -45,15 +47,14 @@ private class ParticleGradientDrawable : android.graphics.drawable.Drawable() {
         paint.shader = null
 
         particles.forEachIndexed { i,p ->
-            // Parçacıklar yavaşça süzülürken parlaklıkları da hafifçe değişir.
-            val phase = t * (0.42 + (i % 4) * 0.09) + i * 1.7
-            val x = (p[0] + kotlin.math.sin(phase) * 0.012).toFloat()
-            val y = (p[1] + kotlin.math.cos(phase * 0.72) * 0.018).toFloat()
-            val pulse = (0.72 + 0.28 * kotlin.math.sin(phase * 1.35)).toFloat()
-            val baseAlpha = if (i % 3 == 0) 112 else 82
-            paint.color = Color.argb((baseAlpha * pulse).toInt(),255,255,255)
+            // Her parçacık sabit bir x çizgisinde yalnızca yukarı çıkar; üstten çıkınca alttan başlar.
+            val travel = (t * p[3]) % 1.12
+            var y = p[1] - travel.toFloat()
+            if (y < -0.06f) y += 1.12f
+            val alpha = if (i % 3 == 0) 112 else 82
+            paint.color = Color.argb(alpha,255,255,255)
             val size = p[2] * w * .01f
-            val cx = b.left + w * x
+            val cx = b.left + w * p[0]
             val cy = b.top + h * y
             canvas.drawRect(cx-size,cy-size,cx+size,cy+size,paint)
         }
@@ -63,7 +64,10 @@ private class ParticleGradientDrawable : android.graphics.drawable.Drawable() {
     override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
         val changed = super.setVisible(visible, restart)
         animating = visible
-        if (visible) invalidateSelf() else unscheduleSelf(frame)
+        if (visible) {
+            if (restart) startTime = android.os.SystemClock.uptimeMillis()
+            invalidateSelf()
+        } else unscheduleSelf(frame)
         return changed
     }
 
@@ -160,7 +164,8 @@ class MainActivity : Activity() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 18, 20, 28)
-            background = ParticleGradientDrawable()
+            // Arka plan ScrollView üzerinde tek kez çizilecek.
+            setBackgroundColor(Color.TRANSPARENT)
         }
         val brand = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -185,13 +190,15 @@ class MainActivity : Activity() {
             text = title; textSize = 25f; setTextColor(Color.rgb(31,43,48))
             typeface = Typeface.DEFAULT_BOLD; setPadding(2,0,0,10)
         })
-        window.setBackgroundDrawable(ParticleGradientDrawable())
-        window.decorView.background = ParticleGradientDrawable()
+        // Animasyon yalnızca ScrollView arka planında bulunur.
+        // Pencere ve decor katmanları sabit renkte kalır; kaydırmada iz oluşmasını önler.
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.rgb(8,22,72)))
+        window.decorView.background = android.graphics.drawable.ColorDrawable(Color.rgb(8,22,72))
         setContentView(ScrollView(this).apply {
             isFillViewport = true
-            setBackgroundColor(Color.TRANSPARENT)
-            background = ParticleGradientDrawable()
             overScrollMode = ScrollView.OVER_SCROLL_NEVER
+            setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
+            background = ParticleGradientDrawable()
             addView(root)
         })
     }
@@ -1558,8 +1565,8 @@ if default_config:
     if "FIREBASE_PROJECT_ID" not in g:
         g = g[:insert_at] + fields + g[insert_at:]
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 32', g)
-g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.1"', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 33', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.2"', g)
 gradle.write_text(g, encoding="utf-8")
 if 'com.journeyapps:zxing-android-embedded' not in g:
     g = g.replace('dependencies {', 'dependencies {\n    implementation("com.journeyapps:zxing-android-embedded:4.3.0")', 1)
@@ -1570,7 +1577,7 @@ if "com.google.android.gms:play-services-code-scanner" not in g:
 if "com.journeyapps:zxing-android-embedded" not in g:
     g += '\ndependencies { implementation("com.journeyapps:zxing-android-embedded:4.3.0") }\n'
     gradle.write_text(g, encoding="utf-8")
-print("Mobil Cüzdan 3.0 teslim sürümü yazıldı.")
+print("Mobil Cüzdan 3.2 sürümü yazıldı.")
 
 # Explicit standalone dependency block: the original Gradle file may not contain a standard dependencies block.
 with gradle.open("a", encoding="utf-8") as f:
