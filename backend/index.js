@@ -284,7 +284,10 @@ app.all('/qrOdemeOnayla', async (req, res) => {
       }
       tx.update(qrRef, { durum: 'odendi', uid, odemeZamani: admin.firestore.FieldValue.serverTimestamp() });
       const txRef = db.collection('islemler').doc();
-      tx.set(txRef, { uid, islem: 'QR ALIŞVERİŞ', miktar: amount, bakiye: newBalance,
+      // Mobil uygulama ve Python kasa geçmişi kart UID'si üzerinden sorgular.
+      // Firebase Auth UID'si ayrı alanda korunur.
+      const cardUid = cardSnap.get('uid') || cardRef.id;
+      tx.set(txRef, { uid: cardUid, authUid: uid, islem: 'QR ALIŞVERİŞ', miktar: amount, bakiye: newBalance,
         aciklama: 'QR işlem: ' + id, tarih: new Date().toISOString().slice(0,10),
         saat: new Date().toISOString().slice(11,19) });
     });
