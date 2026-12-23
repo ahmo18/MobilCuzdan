@@ -1254,7 +1254,13 @@ class MainActivity : Activity() {
         }
     }
 
-    private data class TransactionItem(val type: String, val amount: Double, val description: String, val date: String)
+    private data class TransactionItem(
+        val type: String,
+        val amount: Double,
+        val description: String,
+        val date: String,
+        val sortTime: Long
+    )
 
     private fun loadHistory(token: String, uid: String): List<TransactionItem> {
         // Yeni QR kayıtları kart UID'siyle, eski sürüm kayıtları Firebase Auth UID'siyle yazılmıştı.
@@ -1270,10 +1276,24 @@ class MainActivity : Activity() {
             val type = stringValue(f, "islem").ifBlank { "İşlem" }
             val amount = numberValue(f, "miktar")
             val description = stringValue(f, "aciklama")
-            val rawDate = f.optJSONObject("tarih")?.optString("timestampValue") ?: stringValue(f, "tarih")
-            val date = if (rawDate.isBlank()) "" else rawDate.replace("T", " ").substringBefore(".").removeSuffix("Z")
-            TransactionItem(type, amount, description, date)
-        }.sortedByDescending { it.date }
+            val timestampField = f.optJSONObject("tarih")?.optString("timestampValue").orEmpty()
+            val rawDate = if (timestampField.isNotBlank()) timestampField else stringValue(f, "tarih")
+            val rawTime = stringValue(f, "saat").ifBlank { "00:00:00" }
+            val sortTime = try {
+                if (timestampField.isNotBlank()) {
+                    Instant.parse(timestampField).toEpochMilli()
+                } else {
+                    java.time.LocalDateTime.parse(rawDate + "T" + rawTime)
+                        .toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+                }
+            } catch (_: Exception) {
+                0L
+            }
+            val date = if (timestampField.isNotBlank()) {
+                timestampField.replace("T", " ").substringBefore(".").removeSuffix("Z")
+            } else if (rawDate.isBlank()) "" else rawDate + " " + rawTime
+            TransactionItem(type, amount, description, date, sortTime)
+        }.sortedByDescending { it.sortTime }
     }
 
     private fun query(collection: String, field: String?, value: String?, limit: Int): JSONObject {
