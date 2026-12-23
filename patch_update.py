@@ -1,6 +1,6 @@
 from pathlib import Path
 
-# 3.4: public-facing labels cleaned for release.
+# 3.5: release text cleanup and app version bump.
 source = r'''package com.ahmo18.mobilcuzdan
 
 import android.app.Activity
@@ -399,7 +399,7 @@ class MainActivity : Activity() {
     private fun checkUserRole(token: String, email: String): Boolean {
         val normalizedEmail = email.trim().lowercase()
         // İki sabit yönetici hesabı: baş yönetici ve yönetici.
-        // milmetal hesabı aynı zamanda Python kasa girişinde de kullanılır.
+        // milmetal hesabı aynı zamanda kasa girişinde de kullanılır.
         if (normalizedEmail == "ceylanahmetseyit@gmail.com") return true
         if (normalizedEmail == "milmetal.sm3@gmail.com") return true
         if (normalizedEmail.isBlank()) return false
@@ -1347,7 +1347,7 @@ class MainActivity : Activity() {
     }
 
     private fun newDocumentName(collection: String): String {
-        val id = "demo_" + System.currentTimeMillis().toString() + "_" + (0..999999).random()
+        val id = "islem_" + System.currentTimeMillis().toString() + "_" + (0..999999).random()
         return apiBase + "/" + collection + "/" + id
     }
 
@@ -1372,7 +1372,7 @@ class MainActivity : Activity() {
     }
 
     private fun createDocument(collection: String, fields: JSONObject) {
-        val id = "demo_" + System.currentTimeMillis().toString() + "_" + (0..9999).random()
+        val id = "islem_" + System.currentTimeMillis().toString() + "_" + (0..9999).random()
         request(apiBase + "/" + collection + "?documentId=" + id, "POST",
             JSONObject().put("fields", fields).toString(), idToken)
     }
@@ -1565,8 +1565,8 @@ if default_config:
     if "FIREBASE_PROJECT_ID" not in g:
         g = g[:insert_at] + fields + g[insert_at:]
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 35', g)
-g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.4"', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 36', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.5"', g)
 gradle.write_text(g, encoding="utf-8")
 if 'com.journeyapps:zxing-android-embedded' not in g:
     g = g.replace('dependencies {', 'dependencies {\n    implementation("com.journeyapps:zxing-android-embedded:4.3.0")', 1)
@@ -1577,7 +1577,7 @@ if "com.google.android.gms:play-services-code-scanner" not in g:
 if "com.journeyapps:zxing-android-embedded" not in g:
     g += '\ndependencies { implementation("com.journeyapps:zxing-android-embedded:4.3.0") }\n'
     gradle.write_text(g, encoding="utf-8")
-print("Mobil Cüzdan 3.3 sürümü yazıldı.")
+print("Mobil Cüzdan 3.5 sürümü yazıldı.")
 
 # Explicit standalone dependency block: the original Gradle file may not contain a standard dependencies block.
 with gradle.open("a", encoding="utf-8") as f:
