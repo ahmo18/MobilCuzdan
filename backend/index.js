@@ -261,7 +261,8 @@ app.all('/qrOdemeOnayla', async (req, res) => {
     let newBalance = 0;
     await db.runTransaction(async tx => {
       const [qrSnap, cardSnap] = await Promise.all([tx.get(qrRef), tx.get(cardRef)]);
-      if (!qrSnap.exists || qrSnap.get('durum') !== 'bekliyor') throw new Error('QR_NOT_PENDING');
+      if (!qrSnap.exists || qrSnap.get('durum') !== 'onay_bekliyor') throw new Error('QR_NOT_PENDING');
+      if (qrSnap.get('uid') !== uid) throw new Error('QR_NOT_OWNED_BY_USER');
       if (qrSnap.get('sonKullanma').toMillis() < Date.now()) throw new Error('QR_EXPIRED');
       if (!cardSnap.exists || cardSnap.get('aktif') === false) throw new Error('CARD_INACTIVE');
       const balance = n(cardSnap.get('bakiye'));
