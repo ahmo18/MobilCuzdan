@@ -1,6 +1,6 @@
 from pathlib import Path
 
-# 3.6: Auth UID roles, optional RFID registration, and cashier-role recognition.
+# 3.7: QR insufficient-balance status is relayed to the cashier.
 source = r'''package com.ahmo18.mobilcuzdan
 
 import android.app.Activity
@@ -745,14 +745,34 @@ class MainActivity : Activity() {
 
     private fun completeQrPayment(islemId: String) {
         val token = idToken ?: error("Oturum bulunamadı.")
-        val response = request(
-            "https://mobilcuzdan-api.onrender.com/qrOdemeOnayla",
-            "POST",
-            JSONObject().put("islemId", islemId).toString(),
-            token
-        )
-        if (!response.optBoolean("success", false)) {
-            error(response.optString("message", "QR ödeme sunucuda tamamlanamadı."))
+        try {
+            val response = request(
+                "https://mobilcuzdan-api.onrender.com/qrOdemeOnayla",
+                "POST",
+                JSONObject().put("islemId", islemId).toString(),
+                token
+            )
+            if (!response.optBoolean("success", false)) {
+                error(response.optString("message", "QR ödeme sunucuda tamamlanamadı."))
+            }
+        } catch (e: Exception) {
+            val hata = e.message ?: ""
+            if (hata.contains("HTTP 409") || hata.contains("INSUFFICIENT_BALANCE")) {
+                val qr = request(
+                    apiBase + "/qr_odemeler/" + URLEncoder.encode(islemId, "UTF-8"),
+                    "GET", null, token
+                )
+                val belgeAdi = qr.optString("name")
+                if (belgeAdi.isBlank()) error("QR belgesi bulunamadı; kasa bilgilendirilemedi.")
+                patchFields(
+                    belgeAdi,
+                    JSONObject().put("durum", strField("yetersiz_bakiye")),
+                    listOf("durum"),
+                    token
+                )
+                error("Yetersiz bakiye.")
+            }
+            throw e
         }
     }
 
@@ -1552,8 +1572,8 @@ if default_config:
     if "FIREBASE_PROJECT_ID" not in g:
         g = g[:insert_at] + fields + g[insert_at:]
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 37', g)
-g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.6"', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 38', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.7"', g)
 gradle.write_text(g, encoding="utf-8")
 if 'com.journeyapps:zxing-android-embedded' not in g:
     g = g.replace('dependencies {', 'dependencies {\n    implementation("com.journeyapps:zxing-android-embedded:4.3.0")', 1)
