@@ -13,12 +13,13 @@ if not exist "%SOURCE%" (
     pause
     exit /b 1
 )
-if not exist "%ICON%" (
-    echo HATA: %ICON% bulunamadi.
-    pause
-    exit /b 1
+set "ICON_ARGS="
+if exist "%ICON%" (
+    for %%I in ("%ICON%") do set "ICON=%%~fI"
+    set ICON_ARGS=--icon "%ICON%" --add-data "%ICON%;."
+) else (
+    echo UYARI: Harici ICO bulunamadi. EXE varsayilan simgeyle derlenecek.
 )
-for %%I in ("%ICON%") do set "ICON=%%~fI"
 for %%S in ("%SOURCE%") do set "SOURCE=%%~fS"
 
 echo MobilCuzdan EXE hazirlaniyor...
@@ -66,7 +67,7 @@ if errorlevel 1 goto hata
 
 echo.
 echo EXE gecici klasorde olusturuluyor...
-"%PYTHON_EXE%" -m PyInstaller --noconfirm --clean --onefile --windowed --name "MobilCuzdan" --distpath "%STAGE%\dist" --workpath "%STAGE%\build" --specpath "%STAGE%" --icon "%ICON%" --add-data "%ICON%;." --collect-all certifi --collect-all qrcode --hidden-import serial.tools.list_ports --hidden-import serial.tools.list_ports_windows "MobilCuzdan_Kasa_EXE_Hazir.py"
+"%PYTHON_EXE%" -m PyInstaller --noconfirm --clean --onefile --windowed --name "MobilCuzdan" --distpath "%STAGE%\dist" --workpath "%STAGE%\build" --specpath "%STAGE%" %ICON_ARGS% --collect-all certifi --collect-all qrcode --hidden-import serial.tools.list_ports --hidden-import serial.tools.list_ports_windows "MobilCuzdan_Kasa_EXE_Hazir.py"
 if errorlevel 1 goto hata
 
 if not exist "%STAGE%\dist\MobilCuzdan.exe" (
