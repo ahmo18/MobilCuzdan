@@ -1242,7 +1242,6 @@ class MainActivity : Activity() {
                                 setPadding(16,13,16,13)
                                 background=panel(Color.WHITE,17f)
                                 elevation=2f
-                                setOnClickListener { showAdjustDialog(uid,balance) }
                             }
                             row.addView(TextView(this).apply {
                                 text=uid; textSize=15f; typeface=Typeface.DEFAULT_BOLD
@@ -1253,7 +1252,7 @@ class MainActivity : Activity() {
                                 setPadding(0,3,0,4)
                             })
                             row.addView(TextView(this).apply {
-                                text=String.format("%.2f ₺",balance)+"     •     Bakiyeyi düzenle  ✎"
+                                text=String.format("%.2f ₺",balance)
                                 textSize=13f; typeface=Typeface.DEFAULT_BOLD
                                 setTextColor(Color.rgb(35,105,195))
                             })
@@ -1270,50 +1269,6 @@ class MainActivity : Activity() {
             } catch(e:Exception) { runOnUiThread { status.text="Kullanıcılar yüklenemedi: "+e.message } }
         }
     }
-    private fun showAdjustDialog(uid: String, oldBalance: Double) {
-        val amount = field("Yeni bakiye (TL)", numeric = true)
-        amount.setText(oldBalance.toString())
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 8, 32, 0)
-            addView(amount)
-        }
-        AlertDialogBuilder("Bakiye düzenle", "Kart: " + uid, layout) {
-            val value = amount.text.toString().replace(',', '.').toDoubleOrNull()
-            if (value == null || value < 0) toast("Geçerli bir bakiye gir.")
-            else adjustBalance(uid, value)
-        }
-    }
-
-    private fun adjustBalance(uid: String, value: Double) {
-        runTask({
-            val token = idToken ?: error("Oturum yok")
-            val doc = queryDocs(query("kartlar", "uid", uid, 1), token).firstOrNull()
-                ?: error("Kart bulunamadı.")
-            val oldBalance = numberValue(doc.optJSONObject("fields") ?: JSONObject(), "bakiye")
-            val difference = value - oldBalance
-            val type = if (difference >= 0) "Yönetici bakiye artışı" else "Yönetici bakiye azalışı"
-            val description = "Önceki: " + String.format("%.2f ₺", oldBalance) + " • Yeni: " + String.format("%.2f ₺", value)
-            val timestamp = Instant.now().toString()
-            val writes = JSONArray()
-            writes.put(updateWrite(doc.optString("name"), JSONObject().put("bakiye", numField(value)), listOf("bakiye")))
-            writes.put(updateWrite(newDocumentName("islemler"), transactionFields(uid, type, kotlin.math.abs(difference), description, value, timestamp)))
-            writes.put(updateWrite(newDocumentName("yonetici_islemleri"), JSONObject()
-                .put("adminUid", strField(firebaseUid ?: ""))
-                .put("kartUid", strField(uid))
-                .put("eskiBakiye", numField(oldBalance))
-                .put("yeniBakiye", numField(value))
-                .put("fark", numField(difference))
-                .put("tarih", JSONObject().put("timestampValue", timestamp))))
-            commitWrites(writes, token)
-        }) { error ->
-            if (error == null) {
-                toast("Bakiye güncellendi.")
-                showUsers()
-            } else toast("Bakiye güncellenemedi: " + error.message)
-        }
-    }
-
     private data class TransactionItem(
         val type: String,
         val amount: Double,
