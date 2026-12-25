@@ -1,6 +1,6 @@
 from pathlib import Path
 
-# 3.5: release text cleanup and app version bump.
+# 3.6: Auth UID roles, optional RFID registration, and cashier-role recognition.
 source = r'''package com.ahmo18.mobilcuzdan
 
 import android.app.Activity
@@ -85,6 +85,7 @@ class MainActivity : Activity() {
     private var cardDocument: String? = null
     private var currentBalance = 0.0
     private var isAdmin = false
+    private var isCashier = false
     private lateinit var root: LinearLayout
     private val purple = Color.rgb(0, 150, 160)
     private val dark = Color.rgb(19, 35, 48)
@@ -304,7 +305,7 @@ class MainActivity : Activity() {
         section("YENİ HESAP BİLGİLERİ")
         val email = field("E-posta")
         email.inputType = android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS or android.text.InputType.TYPE_CLASS_TEXT
-        val rfid = field("RFID kart ID'si (zorunlu)")
+        val rfid = field("RFID kart ID'si (isteğe bağlı)")
         val pass = field("Şifre (en az 6 karakter)", password = true)
         val confirm = field("Şifreyi tekrar gir", password = true)
         listOf(email,rfid,pass,confirm).forEach { root.addView(it, LinearLayout.LayoutParams(-1,116).apply { topMargin=7; bottomMargin=7 }) }
@@ -316,7 +317,6 @@ class MainActivity : Activity() {
             val p=pass.text.toString()
             val p2=confirm.text.toString()
             if(!e.contains("@") || !e.contains(".")) { status.text="Geçerli bir e-posta adresi gir."; return@button }
-            if(cardId.isBlank()) { status.text="RFID kart ID'si zorunludur."; return@button }
             if(cardId.any { it.isWhitespace() }) { status.text="RFID kart ID'sinde boşluk olamaz."; return@button }
             if(p.length < 6) { status.text="Şifre en az 6 karakter olmalı."; return@button }
             if(p != p2) { status.text="Şifreler eşleşmiyor."; return@button }
@@ -330,20 +330,29 @@ class MainActivity : Activity() {
                     )
                     val token=account.getString("idToken")
                     val savedRefresh=account.getString("refreshToken")
+                    val auth=account.getString("localId")
                     saveSession(e, savedRefresh)
                     refreshToken=savedRefresh
-                    val auth=account.getString("localId")
+                    idToken=token
+                    accountEmail=e
+                    firebaseUid=auth
+
+                    if (cardId.isBlank()) {
+                        runOnUiThread { showNoCardScreen() }
+                        return@thread
+                    }
+
                     val existing=queryDocs(query("kartlar","uid",cardId,2),token)
                     val linked=existing.firstOrNull { doc ->
-                        val savedAuth=stringValue(doc.optJSONObject("fields") ?: JSONObject(),"authUid")
-                        savedAuth.isNotBlank()
+                        val fields=doc.optJSONObject("fields") ?: JSONObject()
+                        stringValue(fields,"authUid").isNotBlank() || stringValue(fields,"auth").isNotBlank()
                     }
                     if(linked!=null) {
                         request("https://identitytoolkit.googleapis.com/v1/accounts:delete?key="+BuildConfig.FIREBASE_API_KEY,
                             "POST",JSONObject().put("idToken",token).toString())
+                        clearSession()
                         throw Exception("Bu RFID kart ID'si zaten başka bir hesaba bağlı.")
                     }
-                    val newCardUid=cardId
                     val unlinked=existing.firstOrNull()
                     val documentName: String
                     if(unlinked!=null) {
@@ -351,24 +360,24 @@ class MainActivity : Activity() {
                         if(documentName.isBlank()) error("Mevcut kart belgesi okunamadı.")
                         val updates=JSONObject()
                             .put("authUid",strField(auth))
+                            .put("auth",strField(auth))
                             .put("email",strField(e))
-                        patchFields(documentName,updates,listOf("authUid","email"),token)
+                        patchFields(documentName,updates,listOf("authUid","auth","email"),token)
                     } else {
-                        val documentId="kart_"+newCardUid
                         val fields=JSONObject()
-                            .put("uid",strField(newCardUid))
+                            .put("uid",strField(cardId))
+                            .put("rfid",strField(cardId))
                             .put("authUid",strField(auth))
+                            .put("auth",strField(auth))
                             .put("email",strField(e))
                             .put("bakiye",numField(0.0))
+                            .put("aktif",JSONObject().put("booleanValue",true))
                             .put("olusturmaTarihi",timeField())
-                        val created=request(apiBase+"/kartlar?documentId="+URLEncoder.encode(documentId,"UTF-8"),
+                        val created=request(apiBase+"/kartlar?documentId="+URLEncoder.encode(cardId,"UTF-8"),
                             "POST",JSONObject().put("fields",fields).toString(),token)
-                        documentName=created.optString("name",apiBase+"/kartlar/"+documentId)
+                        documentName=created.optString("name",apiBase+"/kartlar/"+cardId)
                     }
-                    idToken=token
-                    accountEmail=e
-                    firebaseUid=auth
-                    cardUid=newCardUid
+                    cardUid=cardId
                     cardDocument=documentName
                     currentBalance=0.0
                     runOnUiThread { loadWallet() }
@@ -378,7 +387,17 @@ class MainActivity : Activity() {
             }
         }
         button("←  Giriş ekranına dön") { showLogin() }
-        note("Yeni hesap açıldığında otomatik olarak sıfır bakiyeli bir cüzdan oluşturulur.",11f)
+        note("RFID kartı olmadan da hesap açabilirsin. Cüzdan özellikleri için daha sonra kart eşleştirilmelidir.",11f)
+    }
+
+    private fun showNoCardScreen() {
+        baseScreen("Hesabın oluşturuldu")
+        cardBox("Hesabın hazır.", true)
+        note("Firebase hesabın başarıyla oluşturuldu. Henüz bir RFID kartı bağlanmadığı için cüzdan bakiyesi ve işlemler kullanılamıyor.")
+        section("HESAP")
+        cardBox(accountEmail ?: "-")
+        note("Kart eşleştirmesi daha sonra yönetici tarafından yapılabilir.")
+        button("Çıkış yap") { logout() }
     }
 
     private fun firebaseLogin(email: String, password: String): JSONObject {
@@ -398,15 +417,22 @@ class MainActivity : Activity() {
 
     private fun checkUserRole(token: String, email: String): Boolean {
         val normalizedEmail = email.trim().lowercase()
-        // İki sabit yönetici hesabı: baş yönetici ve yönetici.
-        // milmetal hesabı aynı zamanda kasa girişinde de kullanılır.
+        isCashier = false
+
+        // Sabit hesaplar: baş yönetici ve kasa hesabı.
         if (normalizedEmail == "ceylanahmetseyit@gmail.com") return true
-        if (normalizedEmail == "milmetal.sm3@gmail.com") return true
-        if (normalizedEmail.isBlank()) return false
+        if (normalizedEmail == "milmetal.sm3@gmail.com") {
+            isCashier = true
+            return false
+        }
+
+        // Rol belgeleri artık e-posta yerine Firebase Authentication UID ile tutulur.
+        val auth = firebaseUid?.takeIf { it.isNotBlank() } ?: return false
         return try {
-            val path = apiBase + "/kasa_yetkileri/" + URLEncoder.encode(normalizedEmail, "UTF-8")
+            val path = apiBase + "/kasa_yetkileri/" + URLEncoder.encode(auth, "UTF-8")
             val roleDoc = request(path, "GET", null, token)
             val role = stringValue(roleDoc.optJSONObject("fields") ?: JSONObject(), "rol")
+            isCashier = role == "kasa"
             role == "yonetici" || role == "bas_yonetici"
         } catch (_: Exception) {
             false
@@ -537,7 +563,7 @@ class MainActivity : Activity() {
     }
     private fun showWallet(history: List<TransactionItem>) {
         baseScreen("Merhaba 👋")
-        note(if(isAdmin) "Yönetici hesabı" else "Cüzdanına genel bakış",13f)
+        note(when { isAdmin -> "Yönetici hesabı"; isCashier -> "Kasa hesabı"; else -> "Cüzdanına genel bakış" },13f)
         val balanceCard=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL; setPadding(21,20,21,20)
             background=panel(Color.WHITE,25f)
@@ -757,7 +783,7 @@ class MainActivity : Activity() {
         section("E-POSTA"); cardBox(accountEmail ?: "-")
         section("KART KİMLİĞİ"); cardBox(cardUid ?: "-")
         section("GÜNCEL BAKİYE"); cardBox(String.format("%.2f ₺", currentBalance))
-        section("HESAP TÜRÜ"); cardBox(if(isAdmin) "Yönetici" else "Standart kullanıcı")
+        section("HESAP TÜRÜ"); cardBox(when { isAdmin -> "Yönetici"; isCashier -> "Kasa"; else -> "Standart kullanıcı" })
         note("Firebase kullanıcı kimliği: " + (firebaseUid ?: "-"), 10f)
         note("Hesap bilgileri Firebase'den alınır.")
         button("←    Cüzdana dön") { loadWallet() }
@@ -772,6 +798,7 @@ class MainActivity : Activity() {
         cardDocument = null
         currentBalance = 0.0
         isAdmin = false
+        isCashier = false
         showLogin()
     }
 
@@ -1151,18 +1178,23 @@ class MainActivity : Activity() {
             val normalizedEmail = email.trim().lowercase()
             if (normalizedEmail == "ceylanahmetseyit@gmail.com") error("Baş yönetici hesabı değiştirilemez.")
             if (approve) {
-                val encoded = URLEncoder.encode(normalizedEmail, "UTF-8")
-                val roleUrl = apiBase + "/kasa_yetkileri/" + encoded
+                val targetUid = stringValue(doc.optJSONObject("fields") ?: JSONObject(), "uid")
+                if (targetUid.isBlank()) error("Başvuranın Firebase UID bilgisi bulunamadı.")
+                val encodedUid = URLEncoder.encode(targetUid, "UTF-8")
+                val roleUrl = apiBase + "/kasa_yetkileri/" + encodedUid
                 val existingRole = try {
                     request(roleUrl, "GET", null, token)
                 } catch (e: Exception) {
                     if (e.message?.contains("404") == true || e.message?.contains("NOT_FOUND") == true) null else throw e
                 }
-                val roleFields = JSONObject().put("email", strField(normalizedEmail)).put("rol", strField("yonetici"))
+                val roleFields = JSONObject()
+                    .put("uid", strField(targetUid))
+                    .put("email", strField(normalizedEmail))
+                    .put("rol", strField("yonetici"))
                 if (existingRole == null) {
-                    request(apiBase + "/kasa_yetkileri?documentId=" + encoded, "POST", JSONObject().put("fields", roleFields).toString(), token)
+                    request(apiBase + "/kasa_yetkileri?documentId=" + encodedUid, "POST", JSONObject().put("fields", roleFields).toString(), token)
                 } else {
-                    patchFields(existingRole.optString("name"), roleFields, listOf("email", "rol"), token)
+                    patchFields(existingRole.optString("name"), roleFields, listOf("uid", "email", "rol"), token)
                 }
             }
             val state = if (approve) "onaylandi" else "reddedildi"
@@ -1565,8 +1597,8 @@ if default_config:
     if "FIREBASE_PROJECT_ID" not in g:
         g = g[:insert_at] + fields + g[insert_at:]
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 36', g)
-g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.5"', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 37', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.6"', g)
 gradle.write_text(g, encoding="utf-8")
 if 'com.journeyapps:zxing-android-embedded' not in g:
     g = g.replace('dependencies {', 'dependencies {\n    implementation("com.journeyapps:zxing-android-embedded:4.3.0")', 1)
@@ -1577,7 +1609,7 @@ if "com.google.android.gms:play-services-code-scanner" not in g:
 if "com.journeyapps:zxing-android-embedded" not in g:
     g += '\ndependencies { implementation("com.journeyapps:zxing-android-embedded:4.3.0") }\n'
     gradle.write_text(g, encoding="utf-8")
-print("Mobil Cüzdan 3.5 sürümü yazıldı.")
+print("Mobil Cüzdan 3.6 sürümü yazıldı.")
 
 # Explicit standalone dependency block: the original Gradle file may not contain a standard dependencies block.
 with gradle.open("a", encoding="utf-8") as f:
