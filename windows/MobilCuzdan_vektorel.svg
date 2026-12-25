@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#17005f"/><stop offset=".55" stop-color="#27008d"/><stop offset="1" stop-color="#10004c"/></linearGradient>
+ <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a000ff"/><stop offset=".55" stop-color="#6500ef"/><stop offset="1" stop-color="#8b00ff"/></linearGradient>
+ <linearGradient id="white" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#c9aaff"/></linearGradient>
+ <linearGradient id="pos" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#9b00ff"/><stop offset=".6" stop-color="#4b00cb"/><stop offset="1" stop-color="#210078"/></linearGradient>
+ <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#19aaff"/><stop offset="1" stop-color="#003cff"/></linearGradient>
+ <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="18"/></filter>
+</defs>
+<!-- Rounded app tile and purple border -->
+<rect x="24" y="24" width="976" height="976" rx="230" fill="url(#bg)" stroke="url(#rim)" stroke-width="30"/>
+<!-- decorative pixels -->
+<g fill="#8500ff">
+ <rect x="145" y="150" width="105" height="105" rx="12"/><rect x="285" y="92" width="75" height="75" rx="10"/>
+ <rect x="520" y="145" width="68" height="68" rx="10"/><rect x="748" y="105" width="80" height="80" rx="10"/>
+ <rect x="850" y="195" width="76" height="76" rx="10"/><rect x="82" y="445" width="58" height="58" rx="9"/>
+ <rect x="900" y="280" width="40" height="40" rx="8"/><rect x="55" y="290" width="38" height="38" rx="8"/>
+ <rect x="915" y="785" width="42" height="42" rx="8"/>
+</g>
+<!-- computer -->
+<path d="M158 695 L162 337 Q162 282 216 274 L708 238 Q770 234 776 294 L785 700 Q787 742 744 750 L203 752 Q158 750 158 695Z" fill="#05030d" stroke="#05030d" stroke-width="20"/>
+<path d="M178 688 L181 344 Q181 304 222 298 L704 263 Q752 260 756 305 L765 682 Q766 720 731 726 L211 731 Q177 729 178 688Z" fill="url(#white)" stroke="#080611" stroke-width="18"/>
+<path d="M202 674 L205 354 Q205 326 232 322 L698 288 Q729 286 732 315 L740 670 Q741 692 719 696 L224 700 Q201 699 202 674Z" fill="#200078" stroke="#090512" stroke-width="14"/>
+<path d="M345 700 L338 786 L290 812 Q284 827 306 831 L642 831 Q663 827 648 812 L605 786 L599 700Z" fill="url(#white)" stroke="#080611" stroke-width="18" stroke-linejoin="round"/>
+<path d="M322 786 L625 786 L647 811 L300 811Z" fill="#c69cff"/>
+<rect x="292" y="810" width="380" height="42" rx="18" fill="url(#white)" stroke="#080611" stroke-width="18"/>
+<!-- contactless card -->
+<g transform="rotate(-22 225 744)">
+ <rect x="75" y="662" width="300" height="190" rx="34" fill="#05030d" stroke="#05030d" stroke-width="18"/>
+ <rect x="83" y="670" width="284" height="174" rx="30" fill="url(#blue)" stroke="#05030d" stroke-width="12"/>
+ <path d="M104 692 Q115 680 140 680 H330" fill="none" stroke="#39b9ff" stroke-width="12" opacity=".7"/>
+ <g fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round">
+  <path d="M265 719 Q305 756 265 794"/><path d="M238 730 Q270 756 238 783"/><path d="M211 741 Q234 756 211 772"/>
+ </g>
+</g>
+<!-- POS printer receipt -->
+<path d="M735 492 Q744 386 806 390 L926 415 Q950 420 946 442 Q912 442 894 480 L867 548 L735 536Z" fill="url(#white)" stroke="#080611" stroke-width="18" stroke-linejoin="round"/>
+<g stroke="#a47aff" stroke-width="13" stroke-linecap="round"><path d="M798 431 L873 438"/><path d="M787 457 L862 464"/><path d="M778 483 L851 490"/></g>
+<!-- POS body -->
+<path d="M685 505 Q705 475 753 480 L924 498 Q968 503 969 548 L953 824 Q949 884 897 895 L606 874 Q548 867 558 812 L666 545 Q673 522 685 505Z" fill="url(#pos)" stroke="#05030d" stroke-width="22" stroke-linejoin="round"/>
+<path d="M707 530 Q718 512 748 517 L902 534 Q928 537 924 562 L906 606 L650 585Z" fill="#7800ed" opacity=".9"/>
+<!-- screen -->
+<path d="M720 560 Q725 548 741 550 L873 563 Q890 565 884 583 L862 670 Q858 685 841 683 L704 668 Q688 666 694 648Z" fill="#080512" stroke="#080512" stroke-width="16"/>
+<path d="M728 566 L866 580 L845 660 L707 647Z" fill="#2684ff"/>
+<!-- keypad -->
+<g stroke="#080512" stroke-width="9">
+ <g fill="#d5b7ff">
+  <rect x="686" y="686" width="54" height="32" rx="13" transform="rotate(7 713 702)"/>
+  <rect x="756" y="694" width="54" height="32" rx="13" transform="rotate(7 783 710)"/>
+  <rect x="826" y="702" width="54" height="32" rx="13" transform="rotate(7 853 718)"/>
+  <rect x="669" y="731" width="54" height="32" rx="13" transform="rotate(7 696 747)"/>
+  <rect x="739" y="739" width="54" height="32" rx="13" transform="rotate(7 766 755)"/>
+  <rect x="809" y="747" width="54" height="32" rx="13" transform="rotate(7 836 763)"/>
+  <rect x="651" y="776" width="54" height="32" rx="13" transform="rotate(7 678 792)"/>
+  <rect x="721" y="784" width="54" height="32" rx="13" transform="rotate(7 748 800)"/>
+  <rect x="791" y="792" width="54" height="32" rx="13" transform="rotate(7 818 808)"/>
+ </g>
+ <rect x="633" y="824" width="57" height="36" rx="12" fill="#ff263e" transform="rotate(7 661 842)"/>
+ <rect x="704" y="832" width="57" height="36" rx="12" fill="#ffc21b" transform="rotate(7 732 850)"/>
+ <rect x="775" y="840" width="57" height="36" rx="12" fill="#00d780" transform="rotate(7 803 858)"/>
+</g>
+</svg>
