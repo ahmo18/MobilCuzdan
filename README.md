@@ -25,3 +25,13 @@ Bu sürüm gösterim amaçlıdır. Transfer, bağış ve yönetici işlemleri do
 
 ## APK
 GitHub Actions `main` dalına push yapıldığında `MobilCuzdan-APK` artifact'ini üretir.
+
+
+## Güncel proje durumu
+
+- Sürüm geçmişi, doğrulanmış işler ve bekleyen testler: [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
+- Windows kasa uygulaması ve EXE oluşturma dosyaları: [windows/](windows/)
+- Windows kasa Python kaynak sürümü: **3.7.1**
+- Android APK sürümü: **3.7**
+
+Windows kasa uygulamasında gerçek hesap e-postaları yerel `windows/mobilcuzdan_config.json` dosyasından okunur. Örnek yapılandırma depodadır; gerçek yapılandırma Git'e eklenmez.
