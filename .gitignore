@@ -1,0 +1,7 @@
+# Local Windows cashier settings and build outputs
+windows/mobilcuzdan_config.json
+windows/build/
+windows/dist/
+windows/*.spec
+windows/MobilCuzdan_Kasa_EXE_Hazir.py
+windows/__pycache__/
