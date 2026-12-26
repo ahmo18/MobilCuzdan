@@ -34,7 +34,7 @@ jobs:
             release_id=$(printf '%s' "$releases" | jq -r --arg tag "$tag" '[.[] | select(.tag_name == $tag)] | first | .id // empty')
             if [ -z "$release_id" ]; then
               response=$(gh api --method POST "repos/$repo/releases" \
-                -F draft=true -f tag_name="$tag" -f name="$title" -f body="$body")
+                -F draft=true -f tag_name="$tag" -f target_commitish=main -f name="$title" -f body="$body")
               release_id=$(printf '%s' "$response" | jq -r '.id')
             else
               gh api --method PATCH "repos/$repo/releases/$release_id" \
@@ -62,6 +62,27 @@ jobs:
               --data-binary "@$file" \
               "$upload_url?name=$encoded_name" >/dev/null
           }
+
+          # Repair older draft releases whose APK assets exist but whose tag_name is untagged.
+          releases=$(gh api "repos/$repo/releases?per_page=100")
+          while IFS= read -r release_id; do
+            [ -n "$release_id" ] || continue
+            assets=$(gh api "repos/$repo/releases/$release_id/assets?per_page=100")
+            apk_name=$(printf '%s' "$assets" | jq -r '[.[] | select(.name | (startswith("MobilCuzdan-v") and endswith(".apk")))] | first | .name // empty')
+            [ -n "$apk_name" ] || continue
+            version="${apk_name#MobilCuzdan-v}"
+            version="${version%.apk}"
+            desired_tag="v$version"
+            existing_id=$(printf '%s' "$releases" | jq -r --arg tag "$desired_tag" '[.[] | select(.tag_name == $tag)] | first | .id // empty')
+            if [ -n "$existing_id" ] && [ "$existing_id" != "$release_id" ]; then
+              gh api --method DELETE "repos/$repo/releases/$release_id" >/dev/null
+              echo "Removed duplicate untagged draft for $desired_tag"
+            else
+              gh api --method PATCH "repos/$repo/releases/$release_id" \
+                -F draft=true -f tag_name="$desired_tag" -f target_commitish=main >/dev/null
+              echo "Repaired untagged APK draft as $desired_tag"
+            fi
+          done < <(printf '%s' "$releases" | jq -r '.[] | select(.draft == true and (.tag_name | startswith("untagged-"))) | .id')
 
           while IFS='|' read -r version artifact_id source_sha; do
             [ -n "$version" ] || continue
@@ -154,7 +175,7 @@ jobs:
             release_id=$(printf '%s' "$releases" | jq -r --arg tag "$tag" '[.[] | select(.tag_name == $tag)] | first | .id // empty')
             if [ -z "$release_id" ]; then
               response=$(gh api --method POST "repos/$repo/releases" \
-                -F draft=true -f tag_name="$tag" -f name="$title" -f body="$body")
+                -F draft=true -f tag_name="$tag" -f target_commitish=main -f name="$title" -f body="$body")
               release_id=$(printf '%s' "$response" | jq -r '.id')
             else
               gh api --method PATCH "repos/$repo/releases/$release_id" \
