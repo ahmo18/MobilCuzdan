@@ -53,7 +53,7 @@ if errorlevel 1 goto hata
 
 echo.
 echo EXE olusturuluyor...
-echo Derleme ayni klasorde yapilacak. Gecici TEMP klasoru kullanilmayacak.
+echo Derleme ayni klasorde yapilacak. Gecici TEMP klasoru olusturulmayacak.
 
 "%PYTHON_EXE%" -m PyInstaller --noconfirm --clean --onefile --windowed --name "MobilCuzdan" --icon "%ICON%" --add-data "%ICON%;." --distpath "dist" --workpath "build" --specpath "." --collect-all certifi --collect-all qrcode --hidden-import serial.tools.list_ports --hidden-import serial.tools.list_ports_windows "MobilCuzdan_Kasa_EXE_Hazir.py"
 
