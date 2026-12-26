@@ -1,5 +1,9 @@
 name: Package Windows EXE Builder Release
 
+concurrency:
+  group: windows-release-package
+  cancel-in-progress: true
+
 on:
   push:
     paths:
@@ -40,6 +44,17 @@ jobs:
           $zip = Join-Path $env:RUNNER_TEMP "MobilCuzdan_Windows_3.7.1.zip"
           Compress-Archive -Path (Join-Path $package "*") -DestinationPath $zip -Force
           "PACKAGE_ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Remove all existing release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $assets = gh release view windows-v3.7.1 --repo ${{ github.repository }} --json assets --jq '.assets[].name'
+          foreach ($asset in $assets) {
+            gh release delete-asset windows-v3.7.1 $asset --repo ${{ github.repository }} --yes
+            if ($LASTEXITCODE -ne 0) { throw "Could not delete release asset: $asset" }
+          }
 
       - name: Upload ZIP to Windows release
         env:
