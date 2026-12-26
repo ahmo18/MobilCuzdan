@@ -26,7 +26,6 @@ jobs:
             "windows/MobilCuzdan_EXE_Olustur.bat",
             "windows/MobilCuzdan_Kasa_EXE_Hazir.txt",
             "windows/MobilCuzdan_Vektor_Kaynakli.ico",
-            "windows/mobilcuzdan_config.example.json"
           )
 
           foreach ($file in $files) {
