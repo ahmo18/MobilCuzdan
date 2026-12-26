@@ -64,7 +64,8 @@ The canonical cashier source contains the `yetersiz_bakiye` QR state and user-fa
 The project owner reports that the project's manual tests have been completed. This audit records that report and does not repeat or independently witness device tests. Detailed test logs/results were not included with this audit update.
 
 ## Firebase and security files
-- `firebase/firestore.rules.auth-rfid.example` is a redacted template only. It has not been deployed to the live Firebase project by this repository update.
+- `firebase/firestore.rules.auth-rfid.example` is a redacted Auth/RFID template only.
+- `firebase/archive/firestore.rules.pre-auth-rfid.example` preserves an earlier rules snapshot for reference. Neither template has been deployed to the live Firebase project by this repository update.
 - `tools/Firebase_Kurulum_YOL_DEGISKENLI.py` is an optional migration helper. It was not run.
 - Back up Firestore before using the migration helper. Review the rule template against live data and test before deployment.
 - Local config and service-account credential patterns are ignored by Git. Never commit service-account JSON, private keys, tokens, passwords or live config.
