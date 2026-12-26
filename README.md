@@ -6,7 +6,7 @@ MobilCuzdan is a Firebase-backed Android wallet and companion Windows cashier ap
 - Android APK: **3.7** (versionCode **38**)
 - Windows cashier source: **3.7.1**
 - Build history: [GitHub Actions](https://github.com/ahmo18/MobilCuzdan/actions)
-- Permanent APK downloads: [Releases](https://github.com/ahmo18/MobilCuzdan/releases)
+- Permanent APK downloads: [Tags](https://github.com/ahmo18/MobilCuzdan/tags)
 
 ## Main components
 - `app/` and `MobilCuzdan_GitHub_Projesi_API_Hazir_JVM17.zip`: Android source package used by the build.
@@ -44,4 +44,4 @@ This project is a software demonstration. Do not use it to process real money or
 
 ## Releases
 
-All verified historical Android APK builds and Windows cashier Python source versions are being organized as GitHub Release drafts. Review and publish them from the [Releases page](https://github.com/ahmo18/MobilCuzdan/releases).
+All verified historical Android APK builds and Windows cashier Python source versions are being organized as GitHub Release drafts. Review and publish them from the [Tags page](https://github.com/ahmo18/MobilCuzdan/tags).
