@@ -1,0 +1,45 @@
+name: Package Windows EXE Builder Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package-and-upload:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare package
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "MobilCuzdan_Windows_3.7.1"
+          New-Item -ItemType Directory -Path $package -Force | Out-Null
+
+          $files = @(
+            "windows/MobilCuzdan_EXE_Olustur.bat",
+            "windows/MobilCuzdan_Kasa_EXE_Hazir.txt",
+            "windows/MobilCuzdan_Vektor_Kaynakli.ico",
+            "windows/mobilcuzdan_config.example.json"
+          )
+
+          foreach ($file in $files) {
+            if (-not (Test-Path $file)) {
+              throw "Required file missing: $file"
+            }
+            Copy-Item $file -Destination $package
+          }
+
+          Copy-Item "windows/README.md" -Destination (Join-Path $package "README.md")
+
+          $zip = Join-Path $env:RUNNER_TEMP "MobilCuzdan_Windows_3.7.1.zip"
+          Compress-Archive -Path (Join-Path $package "*") -DestinationPath $zip -Force
+          "PACKAGE_ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Upload ZIP to Windows release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload windows-v3.7.1 "$env:PACKAGE_ZIP" --repo ${{ github.repository }} --clobber
