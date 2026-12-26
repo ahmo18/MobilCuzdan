@@ -34,9 +34,10 @@ No verified APK release labels 2.9, 3.2 or 3.3 were found in the inspected repos
 - Version: `3.7`
 - Version code: `38`
 - Source change introducing the 3.7 QR status relay: `985a9f8c9ac3ffd0d441a7d5a1ec4691ea44cb9f`
-- Successful Actions build recorded earlier: [workflow run #120](https://github.com/ahmo18/MobilCuzdan/actions/runs/51836683030)
+- Earlier successful Actions build: [workflow run #120](https://github.com/ahmo18/MobilCuzdan/actions/runs/51836683030)
+- Permanent APK Release: [v3.7](https://github.com/ahmo18/MobilCuzdan/releases/tag/v3.7) with asset `MobilCuzdan-v3.7.apk`.
+- Successful permanent-release build: [workflow run #2](https://github.com/ahmo18/MobilCuzdan/actions/runs/51900392362).
 - Temporary artifact IDs are listed in [APK_BUILD_ARCHIVE_INDEX.md](APK_BUILD_ARCHIVE_INDEX.md).
-- Permanent release workflow: `.github/workflows/release-apk.yml`. Its first run publishes the current version after the workflow file is pushed.
 
 ## Current Windows cashier
 - Canonical source: `windows/MobilCuzdan_Kasa_EXE_Hazir.txt`
@@ -67,6 +68,7 @@ The project owner reports that the project's manual tests have been completed. T
 - `firebase/firestore.rules.auth-rfid.example` is a redacted Auth/RFID template only.
 - `firebase/archive/firestore.rules.pre-auth-rfid.example` preserves an earlier rules snapshot for reference. Neither template has been deployed to the live Firebase project by this repository update.
 - `tools/Firebase_Kurulum_YOL_DEGISKENLI.py` is an optional migration helper. It was not run.
+- Node.js and Python syntax checks are automated by `.github/workflows/project-checks.yml`; [run #1](https://github.com/ahmo18/MobilCuzdan/actions/runs/51900604919) completed successfully.
 - Back up Firestore before using the migration helper. Review the rule template against live data and test before deployment.
 - Local config and service-account credential patterns are ignored by Git. Never commit service-account JSON, private keys, tokens, passwords or live config.
 
