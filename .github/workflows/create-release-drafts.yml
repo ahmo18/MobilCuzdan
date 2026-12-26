@@ -18,6 +18,106 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Create real version tags and repair draft releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          mkdir -p release-staging
+          tags_file="release-staging/version-tags.tsv"
+
+          cat > "$tags_file" <<'APK_TAGS'
+          v1.1|5ed5da66a414bdf0eb5d4bf8a36e2b754388c5a7
+          v2.2|2b4ad1d9a7f6153c54d972421f984daf7b96c95d
+          v2.3|8a6a8823b990f2db82775dc1477672b2cc57bb6e
+          v2.4|7cf8c90f705c1e0108ac54717e1f4799abfa298c
+          v2.5|0b97062c74ae9024c94f2ef9e992311caafc6532
+          v2.6|4f12de2b8e59cdbdee15f98098c3078bc4e84c5c
+          v2.7|dfcc4d23845a2f73ec9e5da9a7b3ed53292be79f
+          v2.8|956abf8f0f709b848e6b3e3476e561fb99b9f021
+          v3.0|9ab1864c8689a499a6021c5243b3522ea32c01dc
+          v3.1|8559def4e933760c1cd7cedd38b38630cf81012e
+          v3.4|3576301b8a7bce5a530eb55229d6a04d82c96b59
+          v3.5|9a0f48da9e219a6cad38b5aba2c447839f0c713d
+          v3.6|c672e02eddb54fea6702dc619f167f7f4507dbbd
+          v3.7|985a9f8c9ac3ffd0d441a7d5a1ec4691ea44cb9f
+          APK_TAGS
+
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          out = Path("release-staging/version-tags.tsv")
+          sha = os.environ["GITHUB_SHA"]
+          count = 0
+          with out.open("a", encoding="utf-8") as f:
+              for bundle in sorted(Path("windows/archive-history").glob("full-*.json")):
+                  data = json.loads(bundle.read_text(encoding="utf-8"))
+                  for item in data["versions"]:
+                      f.write(f"windows-v{item['version']}|{sha}\n")
+                      count += 1
+              f.write(f"windows-v3.7.1|{sha}\n")
+          if count != 81:
+              raise SystemExit(f"Expected 81 Windows archive tags, found {count}")
+          PY
+
+          while IFS='|' read -r tag sha; do
+            [ -n "$tag" ] || continue
+            if ! gh api "repos/$repo/git/ref/tags/$tag" >/dev/null 2>&1; then
+              gh api --method POST "repos/$repo/git/refs" \
+                -f ref="refs/tags/$tag" -f sha="$sha" >/dev/null
+            fi
+          done < "$tags_file"
+
+          releases=$(gh api "repos/$repo/releases?per_page=100")
+          while IFS= read -r release_id; do
+            [ -n "$release_id" ] || continue
+            release=$(gh api "repos/$repo/releases/$release_id")
+            name=$(printf '%s' "$release" | jq -r '.name // ""')
+            case "$name" in
+              "MobilCuzdan Windows Python "*)
+                version="${name#MobilCuzdan Windows Python }"
+                tag="windows-v$version"
+                ;;
+              "MobilCuzdan "*)
+                version="${name#MobilCuzdan }"
+                tag="v$version"
+                ;;
+              *)
+                continue
+                ;;
+            esac
+
+            releases_now=$(gh api "repos/$repo/releases?per_page=100")
+            existing_id=$(printf '%s' "$releases_now" | jq -r --arg tag "$tag" '[.[] | select(.tag_name == $tag)] | first | .id // empty')
+            if [ -n "$existing_id" ] && [ "$existing_id" != "$release_id" ]; then
+              gh api --method DELETE "repos/$repo/releases/$release_id" >/dev/null
+              echo "Removed duplicate untagged release for $tag"
+              continue
+            fi
+
+            gh api --method PATCH "repos/$repo/releases/$release_id" \
+              -F draft=true -f tag_name="$tag" -f target_commitish=main >/dev/null
+            actual=$(gh api "repos/$repo/releases/$release_id" --jq '.tag_name')
+            if [ "$actual" != "$tag" ]; then
+              echo "Could not repair $name: expected $tag, got $actual"
+              exit 1
+            fi
+            echo "Repaired release tag $tag"
+          done < <(printf '%s' "$releases" | jq -r '.[] | select(.draft == true and (.tag_name | startswith("untagged-"))) | .id')
+
+          releases=$(gh api "repos/$repo/releases?per_page=100")
+          bad=$(printf '%s' "$releases" | jq -r '.[] | select(.draft == true and (.name | startswith("MobilCuzdan")) and (.tag_name | startswith("untagged-"))) | .name')
+          if [ -n "$bad" ]; then
+            echo "Some MobilCuzdan drafts still have untagged names:"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
+          echo "All MobilCuzdan draft release tags are now versioned."
+
       - name: Prepare historical APK release drafts
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
@@ -62,27 +162,6 @@ jobs:
               --data-binary "@$file" \
               "$upload_url?name=$encoded_name" >/dev/null
           }
-
-          # Repair older draft releases whose APK assets exist but whose tag_name is untagged.
-          releases=$(gh api "repos/$repo/releases?per_page=100")
-          while IFS= read -r release_id; do
-            [ -n "$release_id" ] || continue
-            assets=$(gh api "repos/$repo/releases/$release_id/assets?per_page=100")
-            apk_name=$(printf '%s' "$assets" | jq -r '[.[] | select(.name | (startswith("MobilCuzdan-v") and endswith(".apk")))] | first | .name // empty')
-            [ -n "$apk_name" ] || continue
-            version="${apk_name#MobilCuzdan-v}"
-            version="${version%.apk}"
-            desired_tag="v$version"
-            existing_id=$(printf '%s' "$releases" | jq -r --arg tag "$desired_tag" '[.[] | select(.tag_name == $tag)] | first | .id // empty')
-            if [ -n "$existing_id" ] && [ "$existing_id" != "$release_id" ]; then
-              gh api --method DELETE "repos/$repo/releases/$release_id" >/dev/null
-              echo "Removed duplicate untagged draft for $desired_tag"
-            else
-              gh api --method PATCH "repos/$repo/releases/$release_id" \
-                -F draft=true -f tag_name="$desired_tag" -f target_commitish=main >/dev/null
-              echo "Repaired untagged APK draft as $desired_tag"
-            fi
-          done < <(printf '%s' "$releases" | jq -r '.[] | select(.draft == true and (.tag_name | startswith("untagged-"))) | .id')
 
           while IFS='|' read -r version artifact_id source_sha; do
             [ -n "$version" ] || continue
