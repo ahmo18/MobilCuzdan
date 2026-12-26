@@ -43,6 +43,7 @@ No verified APK release labels 2.9, 3.2 or 3.3 were found in the inspected repos
 - Python source version: `3.7.1`
 - EXE builder: `windows/MobilCuzdan_EXE_Olustur.bat`
 - Vector logo source: `windows/MobilCuzdan_vektorel.svg`
+- Windows ICO asset: `windows/MobilCuzdan_Vektor_Kaynakli.ico`
 - Local config example: `windows/mobilcuzdan_config.example.json`
 - Historical source and builder snapshots: `windows/archive/`
 
