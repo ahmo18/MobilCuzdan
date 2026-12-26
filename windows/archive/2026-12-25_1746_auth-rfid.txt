@@ -1,0 +1,3931 @@
+# ---------------- BAŞLANGIÇ PENCERESİ ----------------
+import tkinter as tk
+from tkinter import ttk, messagebox, simpledialog
+
+pencere = tk.Tk()
+pencere.title("Kasa sistemi hazırlanıyor")
+pencere.geometry("430x190")
+pencere.resizable(False, False)
+pencere.configure(bg="#172337")
+tk.Label(pencere, text="KASA SİSTEMİ", bg="#172337", fg="white",
+         font=("Segoe UI", 17, "bold")).pack(pady=(28, 8))
+baslangic_durum = tk.Label(pencere, text="Gerekli bileşenler kontrol ediliyor...",
+                           bg="#172337", fg="#a9caff", font=("Segoe UI", 10))
+baslangic_durum.pack(pady=8)
+pencere.update_idletasks()
+pencere.update()
+
+# ---------------- EKSİK PAKETLERİ YÜKLE ----------------
+import sys
+import subprocess
+import importlib.util
+
+PAKETLER = {"requests": "requests", "serial": "pyserial", "certifi": "certifi", "qrcode": "qrcode[pil]", "PIL": "Pillow"}
+for modul, paket in PAKETLER.items():
+    if importlib.util.find_spec(modul) is None:
+        baslangic_durum.config(text=f"{paket} yükleniyor... İnternet bağlantısı gerekebilir.")
+        pencere.update_idletasks()
+        try:
+            subprocess.check_call([sys.executable, "-m", "pip", "install", paket])
+        except Exception as hata:
+            messagebox.showerror("Paket yükleme hatası", f"{paket} yüklenemedi:\n{hata}", parent=pencere)
+            raise
+
+from decimal import Decimal, ROUND_CEILING
+from datetime import datetime
+import serial
+from serial.tools import list_ports
+import threading
+import queue
+import time
+import os
+import sys
+import json
+import requests
+import secrets
+import uuid
+from urllib.parse import quote
+from io import BytesIO
+from PIL import Image, ImageTk
+import qrcode
+
+# Uygulama simgesi tek bir harici ICO dosyasından alınır.
+# PyInstaller --add-data ile dosyayı EXE içine ekler; normal PY çalıştırmada
+# kaynak dosyanın bulunduğu klasörden okunur. Simge küçültme düğmesine basılınca yüklenir.
+KASA_IKON_DOSYA_ADI = "MobilCuzdan_Vektor_Kaynakli.ico"
+
+def kasa_ikon_yolunu_bul():
+    try:
+        if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+            temel_klasor = sys._MEIPASS
+        else:
+            temel_klasor = os.path.dirname(os.path.abspath(__file__))
+        ikon_yolu = os.path.join(temel_klasor, KASA_IKON_DOSYA_ADI)
+        if os.path.isfile(ikon_yolu):
+            return ikon_yolu
+        print("Uygulama simgesi bulunamadı:", ikon_yolu)
+    except Exception as hata:
+        print("Uygulama simgesi yolu belirlenemedi:", hata)
+    return None
+
+
+# Aynı Tk ana penceresini kullanmaya devam et.
+# İkinci bir Tk() oluşturmak Windows'ta pencere odağı sorunlarına yol açabilir.
+for cocuk in pencere.winfo_children():
+    try:
+        cocuk.destroy()
+    except tk.TclError:
+        pass
+
+
+# ---------------- FIREBASE ----------------
+
+FIREBASE_API_KEY = "FIREBASE_API_KEY_CONFIGURE_LOCALLY"
+FIREBASE_PROJECT_ID = "pos-sistemi-8c7be"
+FIREBASE_TIMEOUT = 10
+KASA_EMAIL = "EMAIL_CONFIGURE_LOCALLY"
+BAS_YONETICI_EMAIL = "EMAIL_CONFIGURE_LOCALLY"
+
+
+def firestore_string(deger):
+    return {"stringValue": str(deger)}
+
+
+def firestore_sayi(deger):
+    return {"doubleValue": float(deger)}
+
+
+def firestore_deger_coz(deger):
+    if "integerValue" in deger:
+        return deger["integerValue"]
+    if "doubleValue" in deger:
+        return deger["doubleValue"]
+    if "stringValue" in deger:
+        return deger["stringValue"]
+    if "booleanValue" in deger:
+        return deger["booleanValue"]
+    return None
+
+
+def firestore_json_deger(deger):
+    if deger is None:
+        return {"nullValue": None}
+    if isinstance(deger, bool):
+        return {"booleanValue": deger}
+    if isinstance(deger, int):
+        return {"integerValue": str(deger)}
+    if isinstance(deger, float):
+        return {"doubleValue": deger}
+    if isinstance(deger, str):
+        return {"stringValue": deger}
+    if isinstance(deger, list):
+        return {"arrayValue": {"values": [firestore_json_deger(x) for x in deger]}}
+    if isinstance(deger, dict):
+        return {"mapValue": {"fields": {k: firestore_json_deger(v) for k, v in deger.items()}}}
+    raise TypeError("Desteklenmeyen Firestore veri türü: " + type(deger).__name__)
+
+
+class FirebaseBaglanti:
+    def __init__(self, email, sifre):
+        self.api_key = FIREBASE_API_KEY
+        self.project_id = FIREBASE_PROJECT_ID
+        self.id_token = None
+        self.refresh_token = None
+        self.token_suresi = 0
+        self.kart_belgeleri = {}
+        self.oturum_ac(email, sifre)
+
+    def oturum_ac(self, email, sifre):
+        url = (
+            "https://identitytoolkit.googleapis.com/v1/"
+            "accounts:signInWithPassword?key=" + self.api_key
+        )
+        cevap = requests.post(
+            url,
+            json={"email": email, "password": sifre, "returnSecureToken": True},
+            timeout=FIREBASE_TIMEOUT
+        )
+        if cevap.status_code != 200:
+            try:
+                hata = cevap.json().get("error", {}).get("message", cevap.text)
+            except Exception:
+                hata = cevap.text
+            raise RuntimeError("Firebase giriş hatası: " + str(hata))
+        veri = cevap.json()
+        self.id_token = veri["idToken"]
+        self.refresh_token = veri["refreshToken"]
+        self.email = email.strip().lower()
+        self.kullanici_uid = veri.get("localId", "")
+        self.token_suresi = time.time() + int(veri.get("expiresIn", 3600)) - 60
+
+    def kayit_ol(self, email, sifre):
+        url = (
+            "https://identitytoolkit.googleapis.com/v1/"
+            "accounts:signUp?key=" + self.api_key
+        )
+        cevap = requests.post(
+            url,
+            json={"email": email, "password": sifre, "returnSecureToken": True},
+            timeout=FIREBASE_TIMEOUT
+        )
+        if cevap.status_code != 200:
+            try:
+                hata = cevap.json().get("error", {}).get("message", cevap.text)
+            except Exception:
+                hata = cevap.text
+            raise RuntimeError("Firebase kayıt hatası: " + str(hata))
+        veri = cevap.json()
+        self.id_token = veri["idToken"]
+        self.refresh_token = veri["refreshToken"]
+        self.email = email.strip().lower()
+        self.kullanici_uid = veri.get("localId", "")
+        self.token_suresi = time.time() + int(veri.get("expiresIn", 3600)) - 60
+
+    def kasa_girisi(self, sifre):
+        """Sabit kasa hesabıyla giriş yapar ve kasa belgesini hazırlar."""
+        self.oturum_ac(KASA_EMAIL, sifre)
+        if not self.kullanici_uid:
+            raise RuntimeError("Firebase kasa hesabının kullanıcı kimliği alınamadı.")
+
+        kasa_id = "KASA-" + self.kullanici_uid[:12].upper()
+        url = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents/kasalar/" + quote(kasa_id, safe="")
+        )
+        try:
+            belge = self.istek("GET", url)
+            alanlar = belge.get("fields", {})
+            aktif = firestore_deger_coz(alanlar.get("aktif", {"booleanValue": True}))
+            if aktif is False:
+                raise RuntimeError("Bu kasa Firebase üzerinden devre dışı bırakılmış.")
+        except RuntimeError as hata:
+            if "404" not in str(hata) and "NOT_FOUND" not in str(hata):
+                raise
+            alanlar = {
+                "kasaId": firestore_string(kasa_id),
+                "kasaAdi": firestore_string("Ana Kasa"),
+                "kasaKusuratBakiye": firestore_sayi(0),
+                "aktif": {"booleanValue": True},
+                "olusturulma": {"timestampValue": datetime.utcnow().isoformat(timespec="milliseconds") + "Z"}
+            }
+            koleksiyon = (
+                f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+                "/databases/(default)/documents/kasalar"
+            )
+            self.istek("POST", koleksiyon, params={"documentId": kasa_id}, json={"fields": alanlar})
+
+        global KASA_ID
+        KASA_ID = kasa_id
+        return kasa_id
+
+    def qr_talebi_olustur(self, kasa_id, tutar, kart, fark, nakit, sepet, fark_hedefi):
+        """QR isteğini doğrudan Firestore'a yazar; Cloud Functions kullanılmaz."""
+        self.token_guncelle()
+        if kasa_id != KASA_ID or not kasa_id:
+            raise ValueError("Kasa kimliği geçersiz.")
+        tutar = round(float(tutar), 2)
+        if not (tutar > 0):
+            raise ValueError("QR ödeme tutarı sıfırdan büyük olmalı.")
+        urunler = [
+            {"ad": str(ad), "fiyat": round(float(fiyat), 2), "adet": int(adet)}
+            for ad, fiyat, adet in sepet
+        ]
+        islem_id = secrets.token_hex(20)
+        son_kullanma = datetime.utcnow().timestamp() + 180
+        son_kullanma_iso = datetime.utcfromtimestamp(son_kullanma).isoformat(timespec="milliseconds") + "Z"
+        alanlar = {
+            "islemId": firestore_string(islem_id),
+            "kasaId": firestore_string(kasa_id),
+            "kasaAdi": firestore_string("Ana Kasa"),
+            "tutar": firestore_sayi(tutar),
+            "kart": firestore_sayi(float(kart)),
+            "fark": firestore_sayi(float(fark)),
+            "nakit": firestore_sayi(float(nakit)),
+            "urunler": firestore_json_deger(urunler),
+            "farkHedefi": firestore_string("kasa" if fark_hedefi == "kasa" else "kart"),
+            "durum": firestore_string("bekliyor"),
+            "uid": {"nullValue": None},
+            "olusturulma": {"timestampValue": datetime.utcnow().isoformat(timespec="milliseconds") + "Z"},
+            "sonKullanma": {"timestampValue": son_kullanma_iso}
+        }
+        koleksiyon = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents/qr_odemeler"
+        )
+        self.istek("POST", koleksiyon, params={"documentId": islem_id}, json={"fields": alanlar})
+        return {"islemId": islem_id, "qrMetni": islem_id, "sonKullanma": int(son_kullanma * 1000)}
+
+    def qr_durum(self, islem_id):
+        """APK'nın aynı Firestore belgesine yazdığı cevabı doğrudan okur."""
+        self.token_guncelle()
+        url = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents/qr_odemeler/" + quote(islem_id, safe="")
+        )
+        belge = self.istek("GET", url)
+        alanlar = belge.get("fields", {})
+        if firestore_deger_coz(alanlar.get("kasaId", {})) != KASA_ID:
+            raise RuntimeError("Bu QR işlemi bu kasaya ait değil.")
+        durum = firestore_deger_coz(alanlar.get("durum", {})) or "bekliyor"
+        son_kullanma = alanlar.get("sonKullanma", {}).get("timestampValue")
+        if durum in ("bekliyor", "onay_bekliyor") and son_kullanma:
+            try:
+                bitis = datetime.fromisoformat(son_kullanma.replace("Z", "+00:00")).timestamp()
+                if time.time() > bitis:
+                    durum = "suresi_doldu"
+                    self.istek("PATCH", url,
+                        params={"updateMask.fieldPaths": "durum"},
+                        json={"fields": {"durum": firestore_string(durum)}})
+            except Exception:
+                pass
+        return {
+            "durum": durum,
+            "uid": firestore_deger_coz(alanlar.get("uid", {}))
+        }
+
+    def token_guncelle(self):
+        if time.time() < self.token_suresi:
+            return
+        url = "https://securetoken.googleapis.com/v1/token?key=" + self.api_key
+        cevap = requests.post(
+            url,
+            data={"grant_type": "refresh_token", "refresh_token": self.refresh_token},
+            timeout=FIREBASE_TIMEOUT
+        )
+        if cevap.status_code != 200:
+            raise RuntimeError("Firebase oturumu yenilenemedi: " + cevap.text)
+        veri = cevap.json()
+        self.id_token = veri["id_token"]
+        self.refresh_token = veri.get("refresh_token", self.refresh_token)
+        self.token_suresi = time.time() + int(veri.get("expires_in", 3600)) - 60
+
+    def istek(self, yontem, url, **kwargs):
+        self.token_guncelle()
+        basliklar = kwargs.pop("headers", {})
+        basliklar["Authorization"] = "Bearer " + self.id_token
+        cevap = requests.request(
+            yontem, url, headers=basliklar, timeout=FIREBASE_TIMEOUT, **kwargs
+        )
+        if cevap.status_code >= 400:
+            try:
+                hata = cevap.json().get("error", {}).get("message", cevap.text)
+            except Exception:
+                hata = cevap.text
+            raise RuntimeError("Firestore hatası: " + str(hata))
+        if cevap.text.strip():
+            return cevap.json()
+        return {}
+
+    # ---------------- KULLANICI YETKİLERİ ----------------
+
+    def rol_belgesi_url(self, auth_uid):
+        return (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents/kasa_yetkileri/"
+            + quote(str(auth_uid), safe="")
+        )
+
+    def kullanici_rolu(self, auth_uid, email=""):
+        """Yetkiyi e-postadan değil Firebase Auth UID belgesinden okur."""
+        email = (email or "").strip().lower()
+        if email == KASA_EMAIL:
+            return "kasa"
+        if email == BAS_YONETICI_EMAIL:
+            return "bas_yonetici"
+        if not auth_uid:
+            return "goruntuleyici"
+        try:
+            belge = self.istek("GET", self.rol_belgesi_url(auth_uid))
+            alanlar = belge.get("fields", {})
+            aktif = firestore_deger_coz(alanlar.get("aktif", {"booleanValue": True}))
+            if aktif is False:
+                return "goruntuleyici"
+            return firestore_deger_coz(alanlar.get("rol", {})) or "kullanici"
+        except Exception as hata:
+            if "404" in str(hata) or "NOT_FOUND" in str(hata):
+                return "kullanici"
+            # Yetki okunamazsa işlem yetkisi verme.
+            return "goruntuleyici"
+
+    def yonetici_istegi_url(self, auth_uid):
+        return (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents/yonetici_istekleri/"
+            + quote(str(auth_uid), safe="")
+        )
+
+    def yonetici_istegi_getir(self, auth_uid):
+        try:
+            belge = self.istek("GET", self.yonetici_istegi_url(auth_uid))
+            alanlar = belge.get("fields", {})
+            return {
+                "durum": firestore_deger_coz(alanlar.get("durum", {})) or "",
+                "email": firestore_deger_coz(alanlar.get("email", {})) or "",
+                "auth": firestore_deger_coz(alanlar.get("auth", alanlar.get("uid", {}))) or str(auth_uid)
+            }
+        except Exception as hata:
+            if "404" not in str(hata) and "NOT_FOUND" not in str(hata):
+                raise
+        # Eski sürüm başvuruları e-posta ile anahtarlanıyordu.
+        if auth_uid == self.kullanici_uid and self.email:
+            try:
+                eski_url = (
+                    f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+                    "/databases/(default)/documents/yonetici_istekleri/"
+                    + quote(self.email, safe="")
+                )
+                belge = self.istek("GET", eski_url)
+                alanlar = belge.get("fields", {})
+                return {
+                    "durum": firestore_deger_coz(alanlar.get("durum", {})) or "",
+                    "email": firestore_deger_coz(alanlar.get("email", {})) or self.email,
+                    "auth": firestore_deger_coz(alanlar.get("auth", alanlar.get("uid", {}))) or str(auth_uid),
+                    "belge_id": self.email
+                }
+            except Exception as eski_hata:
+                if "404" not in str(eski_hata) and "NOT_FOUND" not in str(eski_hata):
+                    raise
+        return None
+
+    def yonetici_istegi_gonder(self):
+        auth_uid = self.kullanici_uid
+        email = self.email.strip().lower()
+        mevcut = self.yonetici_istegi_getir(auth_uid)
+        if mevcut and mevcut.get("durum") in ("bekliyor", "onaylandi"):
+            raise ValueError("Zaten bekleyen veya onaylanmış bir başvurunuz var.")
+        alanlar = {
+            "auth": firestore_string(auth_uid),
+            "uid": firestore_string(auth_uid),  # Eski APK/uygulama sürümleriyle geçiş uyumu.
+            "email": firestore_string(email),
+            "durum": firestore_string("bekliyor"),
+            "tarih": firestore_string(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        }
+        url = self.yonetici_istegi_url(auth_uid)
+        if mevcut:
+            self.istek(
+                "PATCH", url,
+                params={"updateMask.fieldPaths": "auth,uid,email,durum,tarih"},
+                json={"fields": alanlar}
+            )
+        else:
+            koleksiyon = (
+                f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+                "/databases/(default)/documents/yonetici_istekleri"
+            )
+            self.istek("POST", koleksiyon, params={"documentId": auth_uid}, json={"fields": alanlar})
+
+    def yonetici_isteklerini_getir(self):
+        url = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents/yonetici_istekleri"
+        )
+        sonuc = self.istek("GET", url, params={"pageSize": 200})
+        liste = []
+        for belge in sonuc.get("documents", []):
+            alanlar = belge.get("fields", {})
+            durum = firestore_deger_coz(alanlar.get("durum", {}))
+            if durum == "bekliyor":
+                liste.append({
+                    "email": firestore_deger_coz(alanlar.get("email", {})) or "",
+                    "auth": firestore_deger_coz(alanlar.get("auth", alanlar.get("uid", {}))) or "",
+                    "tarih": firestore_deger_coz(alanlar.get("tarih", {})) or "",
+                    "belge_id": belge.get("name", "").rsplit("/", 1)[-1]
+                })
+        return sorted(liste, key=lambda x: x["tarih"])
+
+    def yonetici_istegini_yanitla(self, email, onayla):
+        email = email.strip().lower()
+        if email == BAS_YONETICI_EMAIL:
+            raise ValueError("Baş yönetici hesabı değiştirilemez.")
+        basvurular = self.yonetici_isteklerini_getir()
+        secilen = next((x for x in basvurular if x.get("email", "").lower() == email), None)
+        if secilen is None or not secilen.get("auth"):
+            raise ValueError("Başvuruya ait Auth UID bulunamadı.")
+        auth_uid = secilen["auth"]
+        if onayla:
+            self.yonetici_ekle(email, auth_uid)
+            durum = "onaylandi"
+        else:
+            durum = "reddedildi"
+        belge_id = secilen.get("belge_id") or str(auth_uid)
+        istek_url = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents/yonetici_istekleri/"
+            + quote(belge_id, safe="")
+        )
+        self.istek(
+            "PATCH", istek_url,
+            params={"updateMask.fieldPaths": "durum"},
+            json={"fields": {"durum": firestore_string(durum)}}
+        )
+
+    def yoneticileri_getir(self):
+        url = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents/kasa_yetkileri"
+        )
+        try:
+            sonuc = self.istek("GET", url, params={"pageSize": 200})
+        except Exception as hata:
+            if "404" in str(hata) or "NOT_FOUND" in str(hata):
+                return []
+            raise
+        liste = []
+        for belge in sonuc.get("documents", []):
+            alanlar = belge.get("fields", {})
+            rol = firestore_deger_coz(alanlar.get("rol", {}))
+            email = firestore_deger_coz(alanlar.get("email", {}))
+            if rol == "yonetici" and email:
+                liste.append(email)
+        return sorted(set(liste))
+
+    def yonetici_ekle(self, email, auth_uid=None):
+        email = email.strip().lower()
+        if "@" not in email or "." not in email.rsplit("@", 1)[-1]:
+            raise ValueError("Geçerli bir e-posta adresi girin.")
+        if email == BAS_YONETICI_EMAIL or not auth_uid:
+            raise ValueError("Yönetici için geçerli Firebase Auth UID bulunamadı.")
+        alanlar = {
+            "auth": firestore_string(auth_uid),
+            "email": firestore_string(email),
+            "rol": firestore_string("yonetici"),
+            "aktif": {"booleanValue": True}
+        }
+        try:
+            self.istek(
+                "PATCH", self.rol_belgesi_url(auth_uid),
+                params={"updateMask.fieldPaths": "auth,email,rol,aktif"},
+                json={"fields": alanlar}
+            )
+        except Exception as hata:
+            if "404" not in str(hata) and "NOT_FOUND" not in str(hata):
+                raise
+            koleksiyon_url = (
+                f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+                "/databases/(default)/documents/kasa_yetkileri"
+            )
+            self.istek("POST", koleksiyon_url, params={"documentId": auth_uid}, json={"fields": alanlar})
+
+    def yonetici_sil(self, email):
+        email = email.strip().lower()
+        if email == BAS_YONETICI_EMAIL or email == KASA_EMAIL:
+            raise ValueError("Sabit sistem hesabının yetkisi kaldırılamaz.")
+        sonuc = self.istek(
+            "GET",
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}/databases/(default)/documents/kasa_yetkileri",
+            params={"pageSize": 200}
+        )
+        hedef = None
+        for belge in sonuc.get("documents", []):
+            alanlar = belge.get("fields", {})
+            belge_email = firestore_deger_coz(alanlar.get("email", {}))
+            if belge_email and belge_email.strip().lower() == email:
+                hedef = belge.get("name")
+                break
+        if hedef:
+            self.istek("DELETE", "https://firestore.googleapis.com/v1/" + hedef)
+
+    def kart_belgesi_bul(self, uid):
+        """Önce RFID ile aynı kimlikteki belgeyi, sonra alanları sorgular."""
+        # Kayıt sırasında henüz hesaba bağlanmamış kartı da bulabilmek için
+        # önce doğrudan doküman kimliğiyle dene. Rules, yalnızca auth alanı
+        # boş olan kartın bu şekilde okunmasına izin verir.
+        try:
+            belge_url = (
+                f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+                f"/databases/(default)/documents/kartlar/{quote(str(uid), safe='')}"
+            )
+            belge = self.istek("GET", belge_url)
+            self.kart_belgeleri[uid] = belge["name"]
+            return belge
+        except Exception as hata:
+            if "404" not in str(hata) and "NOT_FOUND" not in str(hata):
+                raise
+
+        url = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents:runQuery"
+        )
+        for alan_adi in ("rfid", "uid"):
+            sorgu = {
+                "structuredQuery": {
+                    "from": [{"collectionId": "kartlar"}],
+                    "where": {
+                        "fieldFilter": {
+                            "field": {"fieldPath": alan_adi},
+                            "op": "EQUAL",
+                            "value": firestore_string(uid)
+                        }
+                    },
+                    "limit": 1
+                }
+            }
+            sonuc = self.istek("POST", url, json=sorgu)
+            for satir in sonuc if isinstance(sonuc, list) else []:
+                belge = satir.get("document")
+                if belge:
+                    self.kart_belgeleri[uid] = belge["name"]
+                    return belge
+        # Geçişte doküman kimliği zaten RFID olan eski kartları da bul.
+        try:
+            belge_url = (
+                f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+                f"/databases/(default)/documents/kartlar/{quote(str(uid), safe='')}"
+            )
+            belge = self.istek("GET", belge_url)
+            self.kart_belgeleri[uid] = belge["name"]
+            return belge
+        except Exception as hata:
+            if "404" in str(hata) or "NOT_FOUND" in str(hata):
+                return None
+            raise
+
+    def kart_uid_authuid_bul(self, auth_uid):
+        """Auth UID'sine bağlı kartın RFID değerini bulur (eski alanları da okur)."""
+        if not auth_uid:
+            return None
+        url = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents:runQuery"
+        )
+        for alan_adi in ("auth", "authUid"):
+            sorgu = {
+                "structuredQuery": {
+                    "from": [{"collectionId": "kartlar"}],
+                    "where": {
+                        "fieldFilter": {
+                            "field": {"fieldPath": alan_adi},
+                            "op": "EQUAL",
+                            "value": firestore_string(auth_uid)
+                        }
+                    },
+                    "limit": 1
+                }
+            }
+            sonuc = self.istek("POST", url, json=sorgu)
+            for satir in sonuc if isinstance(sonuc, list) else []:
+                belge = satir.get("document") or {}
+                alanlar = belge.get("fields", {})
+                uid = firestore_deger_coz(alanlar.get("rfid", alanlar.get("uid", {})))
+                if uid:
+                    self.kart_belgeleri[str(uid)] = belge.get("name", "")
+                    return str(uid)
+        return None
+
+    def kayit_karti_bagla(self, uid):
+        """Auth hesabını RFID cüzdanına bağlar; mevcut bakiye korunur."""
+        belge = self.kart_belgesi_bul(uid)
+        if belge is not None:
+            alanlar = belge.get("fields", {})
+            bagli_uid = firestore_deger_coz(alanlar.get("auth", alanlar.get("authUid", {}))) or ""
+            if bagli_uid and bagli_uid != self.kullanici_uid:
+                raise ValueError("Bu RFID kartı zaten başka bir hesaba bağlı.")
+            url = "https://firestore.googleapis.com/v1/" + belge["name"]
+            self.istek(
+                "PATCH", url,
+                params={"updateMask.fieldPaths": "rfid,auth"},
+                json={"fields": {
+                    "rfid": firestore_string(uid),
+                    "auth": firestore_string(self.kullanici_uid)
+                }}
+            )
+            return
+
+        koleksiyon = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents/kartlar"
+        )
+        alanlar = {
+            "rfid": firestore_string(uid),
+            "uid": firestore_string(uid),
+            "bakiye": firestore_sayi("0.00"),
+            "aktif": {"booleanValue": True},
+            "auth": firestore_string(self.kullanici_uid)
+        }
+        yeni = self.istek("POST", koleksiyon, params={"documentId": uid}, json={"fields": alanlar})
+        self.kart_belgeleri[uid] = yeni["name"]
+
+    def kart_getir(self, uid, yerel_bakiye="0.00"):
+        belge = self.kart_belgesi_bul(uid)
+        if belge is None:
+            belge_yolu = (
+                f"projects/{self.project_id}/databases/(default)/documents/kartlar/{uid}"
+            )
+            url = "https://firestore.googleapis.com/v1/" + belge_yolu
+            alanlar = {
+                "rfid": firestore_string(uid),
+                "uid": firestore_string(uid),  # Eski hareketler/uygulama sürümleriyle uyum.
+                "bakiye": firestore_sayi(yerel_bakiye),
+                "aktif": {"booleanValue": True}
+            }
+            yeni = self.istek("POST", url.rsplit("/", 1)[0], params={"documentId": uid}, json={"fields": alanlar})
+            self.kart_belgeleri[uid] = yeni["name"]
+            return float(yerel_bakiye)
+        alanlar = belge.get("fields", {})
+        aktif = alanlar.get("aktif", {}).get("booleanValue", True)
+        if not aktif:
+            raise RuntimeError("Bu kart Firebase üzerinde pasif olarak işaretlenmiş.")
+        return float(firestore_deger_coz(alanlar.get("bakiye", {"integerValue": "0"})) or 0)
+
+    def kart_yaz(self, uid, bakiye):
+        belge = self.kart_belgesi_bul(uid)
+        if belge is None:
+            self.kart_getir(uid, str(bakiye))
+            belge_yolu = self.kart_belgeleri[uid]
+        else:
+            belge_yolu = belge["name"]
+        url = "https://firestore.googleapis.com/v1/" + belge_yolu
+        self.istek(
+            "PATCH", url,
+            params={"updateMask.fieldPaths": "bakiye"},
+            json={"fields": {"bakiye": firestore_sayi(bakiye)}}
+        )
+
+    def kasa_belgesi_hazirla(self, kasa_id):
+        """Kasaya ait küsurat bakiyesi belgesini hazırlar; mevcut tutarı korur."""
+        belge_url = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            f"/databases/(default)/documents/kasalar/{quote(kasa_id, safe='')}"
+        )
+        try:
+            belge = self.istek("GET", belge_url)
+            return belge["name"], belge
+        except Exception as hata:
+            mesaj = str(hata).upper()
+            if "404" not in mesaj and "NOT_FOUND" not in mesaj:
+                raise
+
+        koleksiyon_url = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents/kasalar"
+        )
+        alanlar = {
+            "kasaId": firestore_string(kasa_id),
+            "kasaKusuratBakiye": firestore_sayi("0.00"),
+            "olusturulma": firestore_string(datetime.now().isoformat(timespec="seconds"))
+        }
+        try:
+            belge = self.istek(
+                "POST", koleksiyon_url,
+                params={"documentId": kasa_id}, json={"fields": alanlar}
+            )
+            return belge["name"], belge
+        except Exception as hata:
+            # Aynı cihazın ilk açılışında eşzamanlı iki deneme olabilir.
+            if "409" not in str(hata) and "ALREADY_EXISTS" not in str(hata).upper():
+                raise
+            belge = self.istek("GET", belge_url)
+            return belge["name"], belge
+
+    def bakiye_islemi(
+        self, uid, tur, miktar, aciklama, degisim,
+        kasa_aktarimi=Decimal("0.00"), kasa_id=None
+    ):
+        """Kart ve varsa kasa küsurat bakiyesini tek Firestore transaction'ında günceller."""
+        belge = self.kart_belgesi_bul(uid)
+        if belge is None:
+            # Kart ilk kez görülüyorsa önce sıfır bakiyeyle oluşturulur.
+            self.kart_getir(uid, "0.00")
+            belge_yolu = self.kart_belgeleri[uid]
+        else:
+            belge_yolu = belge["name"]
+
+        koleksiyon_url = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents"
+        )
+        belge_url = "https://firestore.googleapis.com/v1/" + belge_yolu
+        degisim = Decimal(str(degisim)).quantize(Decimal("0.01"))
+        miktar = Decimal(str(miktar)).quantize(Decimal("0.01"))
+        kasa_aktarimi = Decimal(str(kasa_aktarimi)).quantize(Decimal("0.01"))
+        kasa_belge_yolu = None
+        kasa_belge_url = None
+        if kasa_aktarimi > 0:
+            if not kasa_id:
+                raise ValueError("Kasa kimliği bulunamadı.")
+            kasa_belge_yolu, _ = self.kasa_belgesi_hazirla(kasa_id)
+            kasa_belge_url = "https://firestore.googleapis.com/v1/" + kasa_belge_yolu
+
+        for deneme in range(5):
+            # Transaction başlat.
+            baslat = self.istek(
+                "POST", koleksiyon_url + ":beginTransaction",
+                json={"options": {"readWrite": {}}}
+            )
+            transaction = baslat["transaction"]
+
+            # Kart belgesini transaction kapsamı içinde oku.
+            oku = self.istek(
+                "GET", belge_url,
+                params={"transaction": transaction}
+            )
+            alanlar = oku.get("fields", {})
+            if alanlar.get("aktif", {}).get("booleanValue", True) is False:
+                raise RuntimeError("Bu kart Firebase üzerinde pasif.")
+
+            eski = Decimal(str(
+                firestore_deger_coz(
+                    alanlar.get("bakiye", {"integerValue": "0"})
+                ) or 0
+            )).quantize(Decimal("0.01"))
+            yeni = (eski + degisim).quantize(Decimal("0.01"))
+            eski_kasa = Decimal("0.00")
+            yeni_kasa = Decimal("0.00")
+            if kasa_aktarimi > 0:
+                kasa_oku = self.istek(
+                    "GET", kasa_belge_url,
+                    params={"transaction": transaction}
+                )
+                kasa_alanlari = kasa_oku.get("fields", {})
+                eski_kasa = Decimal(str(
+                    firestore_deger_coz(
+                        kasa_alanlari.get("kasaKusuratBakiye", {"integerValue": "0"})
+                    ) or 0
+                )).quantize(Decimal("0.01"))
+                yeni_kasa = (eski_kasa + kasa_aktarimi).quantize(Decimal("0.01"))
+            if yeni < 0:
+                raise ValueError(
+                    "YETERSIZ_BAKIYE|" + str(eski)
+                )
+
+            simdi = datetime.now()
+            islem_id = secrets.token_hex(10)
+            islem_yolu = (
+                f"projects/{self.project_id}/databases/(default)/documents/"
+                f"islemler/{islem_id}"
+            )
+            islem_alanlari = {
+                "rfid": firestore_string(uid),
+                "uid": firestore_string(uid),
+                "islem": firestore_string(tur),
+                "miktar": firestore_sayi(miktar),
+                "tarih": firestore_string(simdi.strftime("%Y-%m-%d")),
+                "saat": firestore_string(simdi.strftime("%H:%M:%S")),
+                "aciklama": firestore_string(aciklama),
+                "bakiye": firestore_sayi(yeni)
+            }
+            yazilar = [
+                {
+                    "update": {
+                        "name": belge_yolu,
+                        "fields": {"bakiye": firestore_sayi(yeni)}
+                    },
+                    "updateMask": {"fieldPaths": ["bakiye"]}
+                },
+                {
+                    "update": {
+                        "name": islem_yolu,
+                        "fields": islem_alanlari
+                    },
+                    "currentDocument": {"exists": False}
+                }
+            ]
+            if kasa_aktarimi > 0:
+                kasa_islem_id = secrets.token_hex(10)
+                kasa_islem_yolu = (
+                    f"projects/{self.project_id}/databases/(default)/documents/"
+                    f"kasa_islemleri/{kasa_islem_id}"
+                )
+                yazilar.extend([
+                    {
+                        "update": {
+                            "name": kasa_belge_yolu,
+                            "fields": {"kasaKusuratBakiye": firestore_sayi(yeni_kasa)}
+                        },
+                        "updateMask": {"fieldPaths": ["kasaKusuratBakiye"]}
+                    },
+                    {
+                        "update": {
+                            "name": kasa_islem_yolu,
+                            "fields": {
+                                "kasaId": firestore_string(kasa_id),
+                                "tur": firestore_string("KÜSURAT AKTARIMI"),
+                                "miktar": firestore_sayi(kasa_aktarimi),
+                                "kaynakUid": firestore_string(uid),
+                                "kartIslemId": firestore_string(islem_id),
+                                "tarih": firestore_string(simdi.strftime("%Y-%m-%d")),
+                                "saat": firestore_string(simdi.strftime("%H:%M:%S")),
+                                "bakiye": firestore_sayi(yeni_kasa)
+                            }
+                        },
+                        "currentDocument": {"exists": False}
+                    }
+                ])
+            try:
+                self.istek(
+                    "POST", koleksiyon_url + ":commit",
+                    json={"transaction": transaction, "writes": yazilar}
+                )
+                self.kart_belgeleri[uid] = belge_yolu
+                return eski, yeni
+            except Exception as hata:
+                # ABORTED, 409 ve 412 çakışmalarında yeni transaction ile tekrar dene.
+                mesaj = str(hata).upper()
+                if deneme < 4 and any(x in mesaj for x in ("ABORTED", "409", "412", "FAILED_PRECONDITION")):
+                    time.sleep(0.15 * (deneme + 1))
+                    continue
+                raise
+
+        raise RuntimeError("Bakiye işlemi çakışma nedeniyle tamamlanamadı.")
+
+    def islemleri_getir(self, uid):
+        """Kart UID'sine ait bulut hareketlerini getirir (QR ödemeleri dahil)."""
+        url = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents:runQuery"
+        )
+        sorgu = {
+            "structuredQuery": {
+                "from": [{"collectionId": "islemler"}],
+                "where": {
+                    "fieldFilter": {
+                        "field": {"fieldPath": "uid"},
+                        "op": "EQUAL",
+                        "value": firestore_string(uid)
+                    }
+                },
+                "limit": 200
+            }
+        }
+        sonuc = self.istek("POST", url, json=sorgu)
+        kayitlar = []
+        for satir in sonuc if isinstance(sonuc, list) else []:
+            belge = satir.get("document") or {}
+            alanlar = belge.get("fields", {})
+            tarih = firestore_deger_coz(alanlar.get("tarih", {})) or ""
+            saat = firestore_deger_coz(alanlar.get("saat", {})) or ""
+            if isinstance(tarih, str) and "T" in tarih:
+                try:
+                    an = datetime.fromisoformat(tarih.replace("Z", "+00:00"))
+                    tarih, saat = an.strftime("%d.%m.%Y"), an.strftime("%H:%M:%S")
+                except Exception:
+                    pass
+            elif isinstance(tarih, str) and len(tarih) == 10 and tarih[4] == "-":
+                try:
+                    tarih = datetime.strptime(tarih, "%Y-%m-%d").strftime("%d.%m.%Y")
+                except Exception:
+                    pass
+            miktar = firestore_deger_coz(alanlar.get("miktar", {})) or 0
+            bakiye = firestore_deger_coz(alanlar.get("bakiye", {})) or 0
+            kayitlar.append({
+                "tarih": str(tarih),
+                "saat": str(saat),
+                "tur": str(firestore_deger_coz(alanlar.get("islem", {})) or "İşlem"),
+                "miktar": str(miktar),
+                "aciklama": str(firestore_deger_coz(alanlar.get("aciklama", {})) or ""),
+                "bakiye": str(bakiye)
+            })
+        return kayitlar
+
+    def islem_ekle(self, uid, tur, miktar, aciklama, bakiye):
+        simdi = datetime.now()
+        alanlar = {
+            "rfid": firestore_string(uid),
+            "uid": firestore_string(uid),
+            "islem": firestore_string(tur),
+            "miktar": firestore_sayi(miktar),
+            "tarih": firestore_string(simdi.strftime("%Y-%m-%d")),
+            "saat": firestore_string(simdi.strftime("%H:%M:%S")),
+            "aciklama": firestore_string(aciklama),
+            "bakiye": firestore_sayi(bakiye)
+        }
+        url = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents/islemler"
+        )
+        self.istek("POST", url, params={"documentId": secrets.token_hex(8)}, json={"fields": alanlar})
+
+    def fis_ekle(self, veri):
+        urunler = []
+        for ad, fiyat, adet in veri["urunler"]:
+            urunler.append({
+                "mapValue": {"fields": {
+                    "ad": firestore_string(ad),
+                    "fiyat": firestore_sayi(fiyat),
+                    "adet": {"integerValue": str(adet)}
+                }}
+            })
+        simdi = datetime.now()
+        alanlar = {
+            "uid": firestore_string(veri.get("uid") or "NAKIT"),
+            "toplam": firestore_sayi(veri["toplam"]),
+            "nakit": firestore_sayi(veri["nakit"]),
+            "kart": firestore_sayi(veri["kart"]),
+            "tahsilat": firestore_sayi(veri["tahsilat"]),
+            "fark": firestore_sayi(veri["fark"]),
+            "farkHedefi": firestore_string(veri.get("farkHedefi", "kart")),
+            "kasaId": firestore_string(KASA_ID),
+            "tarih": firestore_string(simdi.strftime("%Y-%m-%d")),
+            "saat": firestore_string(simdi.strftime("%H:%M:%S")),
+            "urunler": {"arrayValue": {"values": urunler}}
+        }
+        url = (
+            f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
+            "/databases/(default)/documents/fisler"
+        )
+        self.istek("POST", url, params={"documentId": secrets.token_hex(8)}, json={"fields": alanlar})
+
+
+# ---------------- DOSYALAR ----------------
+
+if getattr(sys, "frozen", False):
+    ANA_KLASOR = os.path.dirname(sys.executable)
+else:
+    ANA_KLASOR = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
+
+FIS_KLASORU = os.path.join(ANA_KLASOR, "Alışveriş Fişleri")
+KART_KLASORU = os.path.join(ANA_KLASOR, "Kart Kayıtları")
+GECMIS_KLASORU = os.path.join(ANA_KLASOR, "Kart Geçmişleri")
+
+for klasor in (FIS_KLASORU, KART_KLASORU, GECMIS_KLASORU):
+    os.makedirs(klasor, exist_ok=True)
+
+# KASA_ID girişte Cloud Function tarafından Firebase üzerinden atanır.
+KASA_ID = None
+
+FONT = "Segoe UI"
+
+KOYU = {
+    "BG": "#111827",
+    "PANEL": "#1f2937",
+    "PANEL2": "#273449",
+    "INPUT": "#111c2d",
+    "BLUE": "#3478f6",
+    "GREEN": "#16a36a",
+    "RED": "#dc4545",
+    "CYAN": "#21b8c5",
+    "WHITE": "#f1f5f9",
+    "GRAY": "#9caec2",
+    "BORDER": "#34445b"
+}
+ACIK = {
+    "BG": "#edf1f7",
+    "PANEL": "#ffffff",
+    "PANEL2": "#e1e8f2",
+    "INPUT": "#f4f7fb",
+    "BLUE": "#2864cc",
+    "GREEN": "#138653",
+    "RED": "#c93636",
+    "CYAN": "#087f91",
+    "WHITE": "#172337",
+    "GRAY": "#64748b",
+    "BORDER": "#c5cfdd"
+}
+
+
+class Kasa:
+
+    def __init__(self, root):
+        self.root = root
+        self.firebase = firebase
+        self.rol = self.firebase.kullanici_rolu(
+            self.firebase.kullanici_uid, self.firebase.email
+        )
+        self.sadece_goruntule = self.rol in ("goruntuleyici", "kullanici")
+        self.root.title("Mobil Cüzdan | Kasa")
+        self.root.configure(bg=KOYU["BG"])
+
+        # Çerçevesiz kasa penceresi. Windows görev çubuğunda görünmesi için
+        # WS_EX_APPWINDOW kullanılır; küçültme özel düğmeden yapılır.
+        self.root.overrideredirect(True)
+        self.root.state("zoomed")
+        self.root.after(250, self.windows_gorev_cubugu_ayarla)
+
+        self.ikon_dosyasi = kasa_ikon_yolunu_bul()
+
+        self.tema = "koyu"
+        self.R = KOYU.copy()
+
+        self.ser = None
+        self.ser_lock = threading.Lock()
+        self.kuyruk = queue.Queue()
+        self.calisiyor = True
+        self.kuyruk_after_id = None
+        self.saat_after_id = None
+
+        self.sepet = []
+        self.bakiyeler = {}
+        self.gecmis = {}
+        self.secili_uid = None
+        self.bekleyen = None
+        self.bekleme_penceresi = None
+        self.animasyon_id = None
+        self.iptal_zamanlayici = None
+        self.animasyon_acisi = 0
+
+        # Ödeme fişi animasyonu
+        self.pos_penceresi = None
+        self.fis_penceresi = None
+        self.pos_canvas = None
+        self.fis_canvas = None
+        self.odeme_animasyon_id = None
+        self.odeme_animasyon_kapatiliyor = False
+        self.odeme_fis_verisi = None
+        self.pos_y = 0
+        self.fis_y = 0
+        self.fis_genislik = 350
+        self.fis_yukseklik = 0
+
+        self.bakiyeleri_yukle()
+        self.gecmisleri_yukle()
+
+        self.stil()
+        self.arayuz()
+        self.yetki_uygula()
+
+        self.kuyruk_after_id = self.root.after(100, self.kuyruk_kontrol)
+        self.root.protocol("WM_DELETE_WINDOW", self.kapat)
+
+    def windows_gorev_cubugu_ayarla(self):
+        """Çerçevesiz pencereyi Windows görev çubuğunda normal uygulama yap."""
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+            hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
+            if not hwnd:
+                hwnd = self.root.winfo_id()
+            GWL_EXSTYLE = -20
+            WS_EX_APPWINDOW = 0x00040000
+            WS_EX_TOOLWINDOW = 0x00000080
+            stil = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            stil = (stil | WS_EX_APPWINDOW) & ~WS_EX_TOOLWINDOW
+            ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, stil)
+            self.root.withdraw()
+            self.root.after(50, self.root.deiconify)
+            self.root.after(100, self.root.state, "zoomed")
+        except Exception as hata:
+            print("Görev çubuğu pencere ayarı uygulanamadı:", hata)
+
+    def pencere_kucult(self):
+        """Windows pencere simgelerini doğrudan WM_SETICON ile ayarla ve küçült."""
+        if os.name == "nt":
+            try:
+                import ctypes
+                from ctypes import wintypes
+
+                user32 = ctypes.windll.user32
+                hwnd = user32.GetParent(self.root.winfo_id())
+                if not hwnd:
+                    hwnd = self.root.winfo_id()
+
+                if self.ikon_dosyasi and os.path.exists(self.ikon_dosyasi):
+                    IMAGE_ICON = 1
+                    LR_LOADFROMFILE = 0x0010
+                    WM_SETICON = 0x0080
+                    ICON_SMALL = 0
+                    ICON_BIG = 1
+                    SM_CXICON = 11
+                    SM_CYICON = 12
+                    SM_CXSMICON = 49
+                    SM_CYSMICON = 50
+
+                    # ctypes'in varsayılan int dönüşü 64 bit HICON'u kesebilir.
+                    user32.LoadImageW.restype = ctypes.c_void_p
+                    user32.LoadImageW.argtypes = [
+                        wintypes.HANDLE, wintypes.LPCWSTR, wintypes.UINT,
+                        ctypes.c_int, ctypes.c_int, wintypes.UINT
+                    ]
+                    user32.SendMessageW.restype = ctypes.c_ssize_t
+                    user32.SendMessageW.argtypes = [
+                        wintypes.HWND, wintypes.UINT,
+                        ctypes.c_size_t, ctypes.c_ssize_t
+                    ]
+
+                    kucuk_boyut = (user32.GetSystemMetrics(SM_CXSMICON),
+                                   user32.GetSystemMetrics(SM_CYSMICON))
+                    buyuk_boyut = (user32.GetSystemMetrics(SM_CXICON),
+                                   user32.GetSystemMetrics(SM_CYICON))
+
+                    hicon_kucuk = user32.LoadImageW(
+                        None, self.ikon_dosyasi, IMAGE_ICON,
+                        kucuk_boyut[0], kucuk_boyut[1], LR_LOADFROMFILE
+                    )
+                    hicon_buyuk = user32.LoadImageW(
+                        None, self.ikon_dosyasi, IMAGE_ICON,
+                        buyuk_boyut[0], buyuk_boyut[1], LR_LOADFROMFILE
+                    )
+
+                    if hicon_kucuk:
+                        user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, hicon_kucuk)
+                    if hicon_buyuk:
+                        user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, hicon_buyuk)
+
+                    # HICON tutamaçları pencere açık kaldığı sürece canlı tutulur.
+                    self._kasa_ikon_handles = tuple(
+                        h for h in (hicon_kucuk, hicon_buyuk) if h
+                    )
+
+                user32.ShowWindow(hwnd, 6)  # SW_MINIMIZE
+                return
+            except Exception as hata:
+                print("Pencere simgesi/küçültme ayarı uygulanamadı:", hata)
+        self.root.iconify()
+
+    # ---------------- YARDIMCILAR ----------------
+
+    def para(self, miktar):
+        return f"{miktar:.2f} TL"
+
+    def miktar_al(self, metin):
+        return Decimal(metin.strip().replace(",", "."))
+
+    def bakiye(self, uid):
+        return self.bakiyeler.get(uid, Decimal("0.00"))
+
+    def toplam(self):
+        return sum(
+            (fiyat * adet for ad, fiyat, adet in self.sepet),
+            Decimal("0.00")
+        )
+
+    def guvenli_uid(self, uid):
+        return "".join(c for c in uid if c.isalnum())
+
+    def bakiye_dosyasi(self, uid):
+        return os.path.join(
+            KART_KLASORU,
+            self.guvenli_uid(uid) + ".json"
+        )
+
+    def gecmis_dosyasi(self, uid):
+        return os.path.join(
+            GECMIS_KLASORU,
+            self.guvenli_uid(uid) + ".txt"
+        )
+
+    def yuvarla(self, miktar):
+        if miktar <= 0:
+            return Decimal("0.00")
+
+        if miktar > Decimal("100"):
+            adim = Decimal("10.00")
+        elif miktar >= Decimal("50"):
+            adim = Decimal("1.00")
+        else:
+            adim = Decimal("0.50")
+
+        return (
+            (miktar / adim).to_integral_value(
+                rounding=ROUND_CEILING
+            ) * adim
+        )
+
+    # ---------------- KART KAYITLARI ----------------
+
+    def bakiyeleri_yukle(self):
+        for dosya in os.listdir(KART_KLASORU):
+            if not dosya.lower().endswith(".json"):
+                continue
+
+            try:
+                yol = os.path.join(KART_KLASORU, dosya)
+
+                with open(yol, "r", encoding="utf-8") as f:
+                    veri = json.load(f)
+
+                uid = veri["uid"]
+                self.bakiyeler[uid] = Decimal(
+                    str(veri.get("bakiye", "0"))
+                )
+
+            except Exception as hata:
+                print("Kart kaydı okunamadı:", hata)
+
+    def kart_kaydet_yerel(self, uid):
+        veri = {"uid": uid, "bakiye": str(self.bakiye(uid))}
+        with open(self.bakiye_dosyasi(uid), "w", encoding="utf-8") as f:
+            json.dump(veri, f, ensure_ascii=False, indent=4)
+
+    def kart_kaydet(self, uid):
+        # Bulut bakiyesi transaction ile güncellenir; bu fonksiyon yerel önbelleği yazar.
+        veri = {
+            "uid": uid,
+            "bakiye": str(self.bakiye(uid))
+        }
+
+        with open(
+            self.bakiye_dosyasi(uid),
+            "w",
+            encoding="utf-8"
+        ) as f:
+            json.dump(veri, f, ensure_ascii=False, indent=4)
+
+    # ---------------- TXT GEÇMİŞ ----------------
+
+    def gecmisleri_yukle(self):
+        esleme = {
+            "Tarih": "tarih",
+            "Saat": "saat",
+            "İşlem": "tur",
+            "Tutar": "miktar",
+            "Açıklama": "aciklama",
+            "Bakiye": "bakiye"
+        }
+
+        for dosya in os.listdir(GECMIS_KLASORU):
+            if not dosya.lower().endswith(".txt"):
+                continue
+
+            uid = os.path.splitext(dosya)[0]
+            yol = os.path.join(GECMIS_KLASORU, dosya)
+            kayitlar = []
+
+            try:
+                with open(yol, "r", encoding="utf-8") as f:
+                    icerik = f.read()
+
+                for blok in icerik.split("\n---\n"):
+                    veri = {}
+
+                    for satir in blok.splitlines():
+                        if "=" not in satir:
+                            continue
+
+                        anahtar, deger = satir.split("=", 1)
+                        alan = esleme.get(anahtar.strip())
+
+                        if alan:
+                            deger = deger.strip()
+
+                            if alan in ("miktar", "bakiye"):
+                                deger = deger.replace(" TL", "").strip()
+
+                            veri[alan] = deger
+
+                    if all(
+                        x in veri for x in (
+                            "tarih", "saat", "tur",
+                            "miktar", "bakiye"
+                        )
+                    ):
+                        veri.setdefault("aciklama", "")
+                        kayitlar.append(veri)
+
+                self.gecmis[uid] = kayitlar
+
+            except Exception as hata:
+                print("Geçmiş okunamadı:", hata)
+
+    def gecmise_ekle(self, uid, tur, miktar, aciklama="", firebase_yaz=True):
+        simdi = datetime.now()
+
+        kayit = {
+            "tarih": simdi.strftime("%d.%m.%Y"),
+            "saat": simdi.strftime("%H:%M:%S"),
+            "tur": tur,
+            "miktar": str(miktar),
+            "aciklama": aciklama.replace("\n", " "),
+            "bakiye": str(self.bakiye(uid))
+        }
+
+        self.gecmis.setdefault(uid, []).insert(0, kayit)
+
+        yol = self.gecmis_dosyasi(uid)
+
+        with open(yol, "a", encoding="utf-8") as f:
+            f.write(
+                f"Tarih={kayit['tarih']}\n"
+                f"Saat={kayit['saat']}\n"
+                f"İşlem={kayit['tur']}\n"
+                f"Tutar={kayit['miktar']} TL\n"
+                f"Açıklama={kayit['aciklama']}\n"
+                f"Bakiye={kayit['bakiye']} TL\n"
+                "---\n"
+            )
+
+        if firebase_yaz:
+            try:
+                self.firebase.islem_ekle(
+                    uid, tur, miktar, aciklama, self.bakiye(uid)
+                )
+            except Exception as hata:
+                self.log_yaz("UYARI: İşlem yerel kaydedildi, Firebase'e gönderilemedi: " + str(hata))
+        self.gecmis_guncelle()
+
+    # ---------------- FİŞ ----------------
+
+    def fis_kaydet(
+        self, urunler, toplam, nakit, kart,
+        tahsilat, fark, uid=None,
+        eski_bakiye=None, yeni_bakiye=None, fark_hedefi="kart"
+    ):
+        zaman = datetime.now()
+        ad = zaman.strftime("Fis_%Y%m%d_%H%M%S_%f.txt")
+        yol = os.path.join(FIS_KLASORU, ad)
+
+        with open(yol, "w", encoding="utf-8") as f:
+            f.write("ALIŞVERİŞ FİŞİ\n")
+            f.write("=" * 36 + "\n")
+            f.write(zaman.strftime("%d.%m.%Y %H:%M:%S") + "\n\n")
+            f.write("ÜRÜNLER\n")
+            f.write("-" * 36 + "\n")
+
+            for urun, fiyat, adet in urunler:
+                f.write(
+                    f"{urun} x {adet} - {self.para(fiyat * adet)} "
+                    f"(Birim: {self.para(fiyat)})\n"
+                )
+
+            f.write("\n")
+            f.write("-" * 36 + "\n")
+            f.write(f"TOPLAM: {self.para(toplam)}\n")
+            f.write(f"NAKİT: {self.para(nakit)}\n")
+            f.write(f"KART PAYI: {self.para(kart)}\n")
+            f.write(f"KART TAHSİLATI: {self.para(tahsilat)}\n")
+            hedef_yazi = "MÜŞTERİ KARTI" if fark_hedefi == "kart" else "KASA BAKİYESİ"
+            f.write(f"KÜSURAT AKTARIMI ({hedef_yazi}): {self.para(fark)}\n")
+
+            if uid:
+                f.write(f"\nKART UID: {uid}\n")
+                f.write(f"ÖNCEKİ BAKİYE: {self.para(eski_bakiye)}\n")
+                f.write(f"YENİ BAKİYE: {self.para(yeni_bakiye)}\n")
+
+            f.write("\nTEŞEKKÜR EDERİZ\n")
+
+        try:
+            self.firebase.fis_ekle({
+                "urunler": urunler,
+                "toplam": toplam,
+                "nakit": nakit,
+                "kart": kart,
+                "tahsilat": tahsilat,
+                "fark": fark,
+                "farkHedefi": fark_hedefi,
+                "uid": uid
+            })
+            self.log_yaz("Fiş buluta da kaydedildi.")
+        except Exception as hata:
+            self.log_yaz("UYARI: Fiş yerel kaydedildi, Firebase'e gönderilemedi: " + str(hata))
+
+        self.log_yaz("Fiş kaydedildi: " + ad)
+
+    # ---------------- STİL ----------------
+
+    def stil(self):
+        style = ttk.Style()
+        style.theme_use("clam")
+
+        style.configure(
+            "Treeview",
+            background=self.R["PANEL"],
+            foreground=self.R["WHITE"],
+            fieldbackground=self.R["PANEL"],
+            rowheight=34,
+            borderwidth=0,
+            font=(FONT, 10)
+        )
+
+        style.configure(
+            "Treeview.Heading",
+            background=self.R["PANEL2"],
+            foreground=self.R["WHITE"],
+            font=(FONT, 10, "bold"),
+            relief="flat"
+        )
+
+        style.map(
+            "Treeview",
+            background=[("selected", self.R["BLUE"])],
+            foreground=[("selected", "#ffffff")]
+        )
+
+        style.configure(
+            "TNotebook",
+            background=self.R["BG"],
+            borderwidth=0
+        )
+
+        style.configure(
+            "TNotebook.Tab",
+            background=self.R["PANEL"],
+            foreground=self.R["WHITE"],
+            padding=[20, 12],
+            font=(FONT, 10, "bold")
+        )
+
+        style.map(
+            "TNotebook.Tab",
+            background=[("selected", self.R["BLUE"])],
+            foreground=[("selected", "#ffffff")]
+        )
+
+    def panel(self, parent, renk=None):
+        return tk.Frame(
+            parent,
+            bg=renk or self.R["PANEL"],
+            padx=12,
+            pady=10
+        )
+
+    def etiket(self, parent, yazi, boyut=11, renk=None, kalin=False):
+        return tk.Label(
+            parent,
+            text=yazi,
+            bg=parent.cget("bg"),
+            fg=renk or self.R["WHITE"],
+            font=(FONT, boyut, "bold" if kalin else "normal")
+        )
+
+    def buton(self, parent, yazi, komut, renk=None):
+        return tk.Button(
+            parent,
+            text=yazi,
+            command=komut,
+            bg=renk or self.R["BLUE"],
+            fg="#ffffff",
+            activebackground=self.R["CYAN"],
+            activeforeground="#ffffff",
+            font=(FONT, 10, "bold"),
+            relief="flat",
+            padx=8,
+            pady=4,
+            cursor="hand2",
+            bd=0
+        )
+
+    def giris(self, parent, width=18):
+        return tk.Entry(
+            parent,
+            width=width,
+            bg=self.R["INPUT"],
+            fg=self.R["WHITE"],
+            insertbackground=self.R["WHITE"],
+            relief="flat",
+            font=(FONT, 12),
+            bd=0
+        )
+
+    # ---------------- YETKİ KONTROLÜ ----------------
+
+    def yetki_uygula(self):
+        if not self.sadece_goruntule:
+            return
+
+        def kilitle(widget):
+            # Görüntüleyici modunda daima açık kalacak kontroller:
+            # tema, COM seçimi, port yenileme ve cihaz bağlantısı,
+            # kart bakiyesi sorgulama ve çıkış.
+            izinli = (
+                self.cikis_buton,
+                getattr(self, "yonetici_basvuru_buton", None),
+                getattr(self, "qr_ust_buton", None),
+                getattr(self, "tema_buton", None),
+                getattr(self, "com", None),
+                getattr(self, "port_yenile_buton", None),
+                getattr(self, "port_buton", None),
+                getattr(self, "bakiye_sorgula_buton", None),
+            )
+            for alt in widget.winfo_children():
+                try:
+                    tur = alt.winfo_class()
+                    if any(alt is izinli_widget for izinli_widget in izinli if izinli_widget is not None):
+                        pass
+                    elif tur in ("Button", "Entry", "Spinbox", "TEntry", "TCombobox", "TSpinbox"):
+                        alt.configure(state="disabled")
+                    elif tur == "Text":
+                        alt.configure(state="disabled")
+                    elif tur == "Treeview":
+                        alt.bind("<Double-1>", lambda olay: "break")
+                    kilitle(alt)
+                except (tk.TclError, AttributeError):
+                    pass
+
+        kilitle(self.root)
+        self.durum.config(text="Görüntüleme modu: işlem yetkiniz yok.")
+
+    def yonetici_paneli_ac(self):
+        if self.rol != "bas_yonetici":
+            messagebox.showerror("Yetki yok", "Bu alan yalnızca baş yöneticiye açıktır.")
+            return
+
+        pencere = tk.Toplevel(self.root)
+        pencere.title("Yönetici ve başvuru yönetimi")
+        pencere.configure(bg=self.R["BG"])
+        pencere.geometry("650x500")
+        pencere.transient(self.root)
+        pencere.grab_set()
+
+        tk.Label(
+            pencere, text="YÖNETİCİ BAŞVURULARI",
+            bg=self.R["BG"], fg=self.R["WHITE"],
+            font=(FONT, 16, "bold")
+        ).pack(anchor="w", padx=20, pady=(18, 5))
+        tk.Label(
+            pencere, text="Baş yönetici: " + BAS_YONETICI_EMAIL,
+            bg=self.R["BG"], fg=self.R["CYAN"], font=(FONT, 10, "bold")
+        ).pack(anchor="w", padx=20, pady=(0, 12))
+
+        govde = tk.Frame(pencere, bg=self.R["PANEL"], padx=12, pady=12)
+        govde.pack(fill="both", expand=True, padx=20, pady=5)
+        tk.Label(govde, text="Bekleyen başvurular", bg=self.R["PANEL"],
+                 fg=self.R["WHITE"], font=(FONT, 10, "bold")).pack(anchor="w")
+        liste = tk.Listbox(govde, bg=self.R["INPUT"], fg=self.R["WHITE"],
+                           selectbackground=self.R["BLUE"], relief="flat",
+                           font=(FONT, 10), height=9)
+        liste.pack(fill="both", expand=True, pady=8)
+        basvurular = []
+
+        def yenile():
+            nonlocal basvurular
+            liste.delete(0, tk.END)
+            try:
+                basvurular = self.firebase.yonetici_isteklerini_getir()
+                for item in basvurular:
+                    liste.insert(tk.END, item["email"] + "   |   " + item["tarih"])
+            except Exception as hata:
+                messagebox.showerror("Firebase hatası", str(hata), parent=pencere)
+
+        alt = tk.Frame(govde, bg=self.R["PANEL"])
+        alt.pack(fill="x", pady=(5, 0))
+
+        def secili_basvuru():
+            secim = liste.curselection()
+            if not secim:
+                messagebox.showwarning("Seçim gerekli", "Önce bir başvuru seçin.", parent=pencere)
+                return None
+            return basvurular[secim[0]]
+
+        def yanitla(onay):
+            item = secili_basvuru()
+            if not item:
+                return
+            email = item["email"]
+            eylem = "onaylamak" if onay else "reddetmek"
+            if not messagebox.askyesno("Başvuru", email + " başvurusunu " + eylem + " istiyor musunuz?", parent=pencere):
+                return
+            try:
+                self.firebase.yonetici_istegini_yanitla(email, onay)
+                yenile()
+                messagebox.showinfo("Tamamlandı", "Başvuru işlendi.", parent=pencere)
+            except Exception as hata:
+                messagebox.showerror("İşlem başarısız", str(hata), parent=pencere)
+
+        self.buton(alt, "ONAYLA", lambda: yanitla(True), self.R["GREEN"]).pack(side="left", padx=(0, 6))
+        self.buton(alt, "REDDET", lambda: yanitla(False), self.R["RED"]).pack(side="left")
+
+        tk.Label(govde, text="Mevcut yöneticiler", bg=self.R["PANEL"],
+                 fg=self.R["WHITE"], font=(FONT, 10, "bold")).pack(anchor="w", pady=(16, 3))
+        yonetici_liste = tk.Listbox(govde, bg=self.R["INPUT"], fg=self.R["WHITE"],
+                                    selectbackground=self.R["BLUE"], relief="flat",
+                                    font=(FONT, 10), height=4)
+        yonetici_liste.pack(fill="x", pady=5)
+
+        def yoneticileri_yenile():
+            yonetici_liste.delete(0, tk.END)
+            try:
+                for email in self.firebase.yoneticileri_getir():
+                    yonetici_liste.insert(tk.END, email)
+            except Exception as hata:
+                messagebox.showerror("Firebase hatası", str(hata), parent=pencere)
+
+        def kaldir():
+            secim = yonetici_liste.curselection()
+            if not secim:
+                messagebox.showwarning("Seçim gerekli", "Listeden yönetici seçin.", parent=pencere)
+                return
+            email = yonetici_liste.get(secim[0])
+            if not messagebox.askyesno("Yetkiyi kaldır", email + " yöneticiliği kaldırılsın mı?", parent=pencere):
+                return
+            try:
+                self.firebase.yonetici_sil(email)
+                yoneticileri_yenile()
+            except Exception as hata:
+                messagebox.showerror("İşlem başarısız", str(hata), parent=pencere)
+
+        self.buton(govde, "SEÇİLİ YÖNETİCİYİ KALDIR", kaldir, self.R["RED"]).pack(anchor="w", pady=4)
+        self.buton(pencere, "YENİLE", lambda: (yenile(), yoneticileri_yenile()), self.R["PANEL2"]).pack(side="left", padx=20, pady=12)
+        self.buton(pencere, "KAPAT", pencere.destroy, self.R["PANEL2"]).pack(side="right", padx=20, pady=12)
+        yenile()
+        yoneticileri_yenile()
+
+    def yonetici_basvurusu(self):
+        if self.rol != "kullanici":
+            return
+        try:
+            self.firebase.yonetici_istegi_gonder()
+            messagebox.showinfo("Başvuru gönderildi", "Yönetici olma isteğiniz baş yöneticiye iletildi.", parent=self.root)
+            self.yonetici_basvuru_buton.config(state="disabled", text="BAŞVURU GÖNDERİLDİ")
+        except Exception as hata:
+            messagebox.showerror("Başvuru gönderilemedi", str(hata), parent=self.root)
+
+    # ---------------- TEMA ----------------
+
+    def tema_degistir(self):
+        """Arayüz renklerini elle tanımlanmış açık/koyu paletler arasında değiştirir."""
+        onceki = self.tema
+        yeni = "acik" if onceki == "koyu" else "koyu"
+        kaynak = KOYU if onceki == "koyu" else ACIK
+        hedef = ACIK if yeni == "acik" else KOYU
+
+        # Rol bazlı eşleştirme: her renk tasarım amacıyla ayrı ayarlanır.
+        renk_eslemesi = {
+            kaynak["BG"].lower(): hedef["BG"],
+            kaynak["PANEL"].lower(): hedef["PANEL"],
+            kaynak["PANEL2"].lower(): hedef["PANEL2"],
+            kaynak["INPUT"].lower(): hedef["INPUT"],
+            kaynak["BLUE"].lower(): hedef["BLUE"],
+            kaynak["GREEN"].lower(): hedef["GREEN"],
+            kaynak["RED"].lower(): hedef["RED"],
+            kaynak["CYAN"].lower(): hedef["CYAN"],
+            kaynak["WHITE"].lower(): hedef["WHITE"],
+            kaynak["GRAY"].lower(): hedef["GRAY"],
+            kaynak["BORDER"].lower(): hedef["BORDER"],
+        }
+
+        # Palet dışında kalan arayüz renkleri de tek tek eşleştirilir.
+        # Beyaz yazılar özellikle korunur; renkli butonların yazısı beyaz kalır.
+        if yeni == "acik":
+            renk_eslemesi.update({
+                "#263b60": "#dce5f0",
+                "#263244": "#172337",
+                "#263445": "#172337",
+                "#293548": "#172337",
+                "#263f63": "#dce5f0",
+                "#101a2b": "#f4f7fb",
+                "#111923": "#edf1f7",
+                "#080e16": "#f4f7fb",
+                "#080d13": "#f4f7fb",
+                "#101720": "#edf1f7",
+                "#40536a": "#c5cfdd",
+                "#46515d": "#64748b",
+                "#586273": "#64748b",
+                "#a9caff": "#71839b",
+                "#64748b": "#64748b",
+            })
+        else:
+            renk_eslemesi.update({
+                "#dce5f0": "#263b60",
+                "#263244": "#f1f5f9",
+                "#263445": "#f1f5f9",
+                "#293548": "#f1f5f9",
+                "#263f63": "#a9caff",
+                "#101a2b": "#111c2d",
+                "#111923": "#111827",
+                "#080e16": "#111827",
+                "#080d13": "#111827",
+                "#101720": "#1f2937",
+                "#40536a": "#34445b",
+                "#46515d": "#9caec2",
+                "#586273": "#9caec2",
+                "#71839b": "#a9caff",
+            })
+
+        renk_ozellikleri = (
+            "bg", "fg", "background", "foreground",
+            "activebackground", "activeforeground",
+            "highlightbackground", "highlightcolor",
+            "insertbackground", "selectbackground", "selectforeground",
+            "disabledforeground", "troughcolor"
+        )
+
+        def esle(renk):
+            if not isinstance(renk, str):
+                return renk
+            return renk_eslemesi.get(renk.lower(), renk)
+
+        def widget_guncelle(widget, pos_veya_fis_icinde=False):
+            try:
+                if widget in (self.pos_penceresi, self.fis_penceresi):
+                    pos_veya_fis_icinde = True
+            except Exception:
+                pass
+
+            if not pos_veya_fis_icinde:
+                for ozellik in renk_ozellikleri:
+                    try:
+                        mevcut = widget.cget(ozellik)
+                        yeni_renk = esle(mevcut)
+                        if yeni_renk != mevcut:
+                            widget.configure(**{ozellik: yeni_renk})
+                    except (tk.TclError, TypeError):
+                        pass
+
+                # Bekleme animasyonu gibi Canvas çizimleri de elle eşlenir.
+                if isinstance(widget, tk.Canvas):
+                    try:
+                        for oge in widget.find_all():
+                            secenekler = widget.itemconfigure(oge)
+                            for ozellik in ("fill", "outline", "activefill",
+                                            "activeoutline", "disabledfill",
+                                            "disabledoutline"):
+                                if ozellik in secenekler:
+                                    mevcut = widget.itemcget(oge, ozellik)
+                                    yeni_renk = esle(mevcut)
+                                    if yeni_renk != mevcut:
+                                        widget.itemconfigure(oge, **{ozellik: yeni_renk})
+                    except tk.TclError:
+                        pass
+
+            try:
+                cocuklar = widget.winfo_children()
+            except tk.TclError:
+                cocuklar = []
+            for cocuk in cocuklar:
+                widget_guncelle(cocuk, pos_veya_fis_icinde)
+
+        widget_guncelle(self.root)
+
+        # Tkinter Button yazılarını tema renk eşlemesinden bağımsız tut.
+        # Özellikle renkli ödeme/işlem butonlarında yazı rengi daima beyaz
+        # kalmalı; aksi hâlde açık temada arka planla aynı renge dönüşebilir.
+        def buton_yazilarini_duzelt(widget):
+            try:
+                if isinstance(widget, tk.Button):
+                    widget.configure(
+                        fg="#ffffff",
+                        activeforeground="#ffffff",
+                        disabledforeground="#ffffff"
+                    )
+                for cocuk in widget.winfo_children():
+                    buton_yazilarini_duzelt(cocuk)
+            except tk.TclError:
+                pass
+
+        buton_yazilarini_duzelt(self.root)
+        self.tema = yeni
+        self.R = hedef.copy()
+        self.tema_buton.config(
+            text="☾ Koyu tema" if yeni == "acik" else "☀ Açık tema"
+        )
+        self.stil()
+
+    # ---------------- ANA ARAYÜZ ----------------
+
+    def arayuz(self):
+        ust = tk.Frame(self.root, bg=self.R["PANEL"], height=58)
+        ust.pack(fill="x")
+        ust.pack_propagate(False)
+
+        self.cikis_buton = self.buton(
+            ust, "ÇIKIŞ  ✕", self.kapat, self.R["RED"]
+        )
+        self.cikis_buton.pack(side="right", padx=(5, 12), pady=8)
+
+        self.kucult_buton = self.buton(
+            ust, "—", self.pencere_kucult, self.R["PANEL2"]
+        )
+        self.kucult_buton.config(width=2, font=(FONT, 12, "bold"), padx=3, pady=1)
+        self.kucult_buton.pack(side="right", padx=5, pady=8)
+
+        if self.rol == "bas_yonetici":
+            self.yonetici_buton = self.buton(
+                ust, "YÖNETİCİLER", self.yonetici_paneli_ac, self.R["BLUE"]
+            )
+            self.yonetici_buton.pack(side="right", padx=5, pady=8)
+
+        elif self.rol in ("kullanici", "goruntuleyici"):
+            self.yonetici_basvuru_buton = self.buton(
+                ust, "YÖNETİCİLİK İSTE", self.yonetici_basvurusu,
+                self.R["GREEN"]
+            )
+            self.yonetici_basvuru_buton.pack(side="right", padx=5, pady=8)
+            try:
+                mevcut_basvuru = self.firebase.yonetici_istegi_getir(self.firebase.kullanici_uid)
+                if mevcut_basvuru and mevcut_basvuru.get("durum") == "bekliyor":
+                    self.yonetici_basvuru_buton.config(state="disabled", text="BAŞVURU BEKLİYOR")
+                elif mevcut_basvuru and mevcut_basvuru.get("durum") == "reddedildi":
+                    self.yonetici_basvuru_buton.config(text="YENİDEN BAŞVUR")
+            except Exception as hata:
+                print("Başvuru durumu okunamadı:", hata)
+
+        self.tema_buton = self.buton(
+            ust, "☀ Açık tema", self.tema_degistir,
+            self.R["PANEL2"]
+        )
+        self.tema_buton.pack(side="right", padx=5, pady=8)
+
+        rol_yazilari = {
+            "bas_yonetici": "BAŞ YÖNETİCİ",
+            "yonetici": "YÖNETİCİ",
+            "goruntuleyici": "GÖRÜNTÜLEYİCİ",
+            "kullanici": "KULLANICI"
+        }
+        # Kasa hesabında rol etiketi gösterilmez; diğer hesaplarda korunur.
+        self.rol_yazi = None
+        if self.rol != "kasa":
+            self.rol_yazi = tk.Label(
+                ust, text=rol_yazilari.get(self.rol, "GÖRÜNTÜLEYİCİ"),
+                bg=self.R["PANEL"], fg=self.R["CYAN"],
+                font=(FONT, 9, "bold")
+            )
+            self.rol_yazi.pack(side="right", padx=10)
+
+        self.saat_yazi = tk.Label(
+            ust,
+            text="",
+            bg=self.R["PANEL"],
+            fg=self.R["GRAY"],
+            font=(FONT, 10)
+        )
+        self.saat_yazi.pack(side="right", padx=15)
+        self.saat_guncelle()
+
+        self.baglanti_yazi = tk.Label(
+            ust,
+            text="● Cihaz bağlı değil",
+            bg=self.R["PANEL"],
+            fg=self.R["RED"],
+            font=(FONT, 10, "bold")
+        )
+        self.baglanti_yazi.pack(side="right", padx=15)
+
+        bag = tk.Frame(self.root, bg=self.R["BG"], pady=6)
+        bag.pack(fill="x", padx=18)
+
+        tk.Label(
+            bag, text="Port", bg=self.R["BG"],
+            fg=self.R["GRAY"]
+        ).pack(side="left")
+
+        self.port_var = tk.StringVar()
+        self.com = ttk.Combobox(
+            bag,
+            textvariable=self.port_var,
+            width=9,
+            state="readonly"
+        )
+        self.com.pack(side="left", padx=8, ipady=3)
+
+        self.port_yenile_buton = self.buton(
+            bag, "Yenile", self.portlari_yenile,
+            self.R["PANEL2"]
+        )
+        self.port_yenile_buton.pack(side="left", padx=2)
+
+        self.port_buton = self.buton(
+            bag, "Bağlan", self.baglan
+        )
+        self.port_buton.pack(side="left", padx=2)
+
+        self.durum = tk.Label(
+            bag, text="Hazır", bg=self.R["BG"],
+            fg=self.R["CYAN"], font=(FONT, 10)
+        )
+        self.durum.pack(side="right")
+        self.portlari_yenile()
+
+        self.tabs = ttk.Notebook(self.root)
+        self.tabs.pack(
+            fill="both", expand=True,
+            padx=14, pady=8
+        )
+
+        self.satis_s = tk.Frame(self.tabs, bg=self.R["BG"])
+        self.kart_s = tk.Frame(self.tabs, bg=self.R["BG"])
+        self.gecmis_s = tk.Frame(self.tabs, bg=self.R["BG"])
+
+        self.tabs.add(self.satis_s, text="SATIŞ")
+        self.tabs.add(self.kart_s, text="KART İŞLEMLERİ")
+        self.tabs.add(self.gecmis_s, text="SİSTEM ÇIKTILARI")
+
+        self.satis_arayuzu()
+        self.kart_arayuzu()
+
+        # Dijital fiş arşivi arayüzde gösterilmez; yalnızca klasöre kaydedilir.
+        # Bu sekmede yalnızca anlık cihaz iletişim çıktıları bulunur.
+        self.cikti_arayuzu(self.gecmis_s)
+
+    def saat_guncelle(self):
+        if not self.calisiyor:
+            return
+        try:
+            if not self.root.winfo_exists():
+                return
+            self.saat_yazi.config(
+                text=datetime.now().strftime("%d.%m.%Y   %H:%M:%S")
+            )
+            self.saat_after_id = self.root.after(1000, self.saat_guncelle)
+        except tk.TclError:
+            self.saat_after_id = None
+
+    # ---------------- SATIŞ EKRANI ----------------
+
+    def satis_arayuzu(self):
+        ana = tk.Frame(self.satis_s, bg=self.R["BG"])
+        ana.pack(fill="both", expand=True, padx=12, pady=8)
+
+        sol = self.panel(ana)
+        sol.pack(side="left", fill="y", padx=(0, 8))
+
+        self.etiket(sol, "ÜRÜN EKLE", 15, None, True).pack(
+            anchor="w", pady=(0, 12)
+        )
+
+        self.etiket(sol, "Ürün adı", 10, self.R["GRAY"]).pack(anchor="w")
+        self.ad_giris = self.giris(sol, 24)
+        self.ad_giris.pack(fill="x", pady=(5, 10), ipady=3)
+
+        self.etiket(sol, "Birim fiyat (TL)", 10, self.R["GRAY"]).pack(anchor="w")
+        self.fiyat_giris = self.giris(sol, 24)
+        self.fiyat_giris.pack(fill="x", pady=(5, 10), ipady=3)
+
+        self.buton(
+            sol, "＋  ÜRÜN EKLE", self.urun_ekle, self.R["GREEN"]
+        ).pack(fill="x", pady=4)
+
+        self.buton(
+            sol, "SEÇİLİ ÜRÜNÜ SİL", self.urun_sil, self.R["RED"]
+        ).pack(fill="x", pady=4)
+
+        self.buton(
+            sol, "SEPETİ TEMİZLE", self.sepet_temizle, self.R["PANEL2"]
+        ).pack(fill="x", pady=4)
+
+        orta = self.panel(ana)
+        orta.pack(side="left", fill="both", expand=True, padx=4)
+
+        self.etiket(
+            orta, "ALIŞVERİŞ SEPETİ", 15, None, True
+        ).pack(anchor="w", pady=(0, 10))
+
+        self.tablo = ttk.Treeview(
+            orta,
+            columns=("urun", "adet", "fiyat"),
+            show="headings",
+            selectmode="browse"
+        )
+
+        self.tablo.heading("urun", text="ÜRÜN")
+        self.tablo.heading("adet", text="ADET")
+        self.tablo.heading("fiyat", text="TUTAR")
+        self.tablo.column("urun", width=300, anchor="w")
+        self.tablo.column("adet", width=80, anchor="center")
+        self.tablo.column("fiyat", width=120, anchor="e")
+        self.tablo.pack(fill="both", expand=True)
+        self.tablo.bind(
+            "<Double-1>",
+            (lambda olay: "break") if self.sadece_goruntule else self.adet_duzenle
+        )
+        alt = tk.Frame(orta, bg=self.R["PANEL"])
+        alt.pack(fill="x", pady=(10, 0))
+
+        self.urun_sayisi = tk.Label(
+            alt, text="ÜRÜN SAYISI: 0",
+            bg=self.R["PANEL"], fg=self.R["GRAY"],
+            font=(FONT, 10)
+        )
+        self.urun_sayisi.pack(side="left")
+
+        self.toplam_yazi = tk.Label(
+            alt, text="0.00 TL",
+            bg=self.R["PANEL"], fg=self.R["CYAN"],
+            font=(FONT, 24, "bold")
+        )
+        self.toplam_yazi.pack(side="right")
+
+        sag = self.panel(ana, self.R["PANEL2"])
+        sag.pack(side="right", fill="y", padx=(8, 0))
+        sag.configure(width=250)
+        sag.pack_propagate(False)
+
+        self.etiket(sag, "ÖDEME", 16, None, True).pack(
+            anchor="w", pady=(0, 8)
+        )
+
+        # Ödeme tuşlarını panelin altına sıkıştırmak yerine başlığın hemen
+        # altına al. Böylece ekran yüksekliği değişse bile görünür kalırlar.
+        self.odeme_buton_satiri = tk.Frame(sag, bg=sag.cget("bg"))
+        self.odeme_buton_satiri.pack(fill="x", pady=(0, 12))
+
+        self.odeme_buton = self.buton(
+            self.odeme_buton_satiri, "ÖDEMEYİ TAMAMLA",
+            self.odeme_baslat, self.R["GREEN"]
+        )
+        self.odeme_buton.pack(fill="x", pady=(0, 8), ipady=7)
+        self.qr_buton = self.buton(
+            self.odeme_buton_satiri, "QR İLE ÖDE",
+            self.qr_ile_odeme, self.R["BLUE"]
+        )
+        self.qr_buton.pack(fill="x", ipady=7)
+
+        self.etiket(sag, "Sepet toplamı", 10, self.R["GRAY"]).pack(anchor="w")
+
+        self.odeme_toplam = tk.Label(
+            sag, text="0.00 TL",
+            bg=self.R["PANEL2"], fg=self.R["WHITE"],
+            font=(FONT, 20, "bold")
+        )
+        self.odeme_toplam.pack(anchor="w", pady=(3, 10))
+
+        self.etiket(
+            sag, "Nakit ödenen tutar (TL)", 10, self.R["GRAY"]
+        ).pack(anchor="w")
+
+        self.nakit_giris = tk.Entry(
+            sag, width=19, bg=self.R["INPUT"],
+            fg=self.R["WHITE"],
+            insertbackground=self.R["WHITE"],
+            relief="flat", font=(FONT, 17, "bold"), bd=0
+        )
+        self.nakit_giris.pack(fill="x", pady=(5, 10), ipady=5)
+        self.nakit_giris.insert(0, "0")
+        self.nakit_giris.bind(
+            "<KeyRelease>", lambda e: self.odeme_hesapla()
+        )
+
+        self.kart_pay_yazi = self.odeme_satiri(
+            sag, "Karttan alınacak", "0.00 TL", self.R["CYAN"]
+        )
+        self.tahsilat_yazi = self.odeme_satiri(
+            sag, "Yuvarlanmış tahsilat", "0.00 TL"
+        )
+        self.fark_yazi = self.odeme_satiri(
+            sag, "Artan küsurat", "0.00 TL", self.R["GREEN"]
+        )
+        self.kusurat_hedef_var = tk.StringVar(value="kart")
+        self.kusurat_hedef_cerceve = tk.Frame(sag, bg=self.R["PANEL2"])
+        self.kusurat_hedef_cerceve.pack(fill="x", pady=(4, 6))
+        self.etiket(self.kusurat_hedef_cerceve, "Küsurat nereye aktarılsın?", 9, self.R["GRAY"]).pack(anchor="w")
+        tk.Radiobutton(
+            self.kusurat_hedef_cerceve, text="Müşteri kartına", variable=self.kusurat_hedef_var,
+            value="kart", bg=self.R["PANEL2"], fg=self.R["WHITE"],
+            selectcolor=self.R["INPUT"], activebackground=self.R["PANEL2"],
+            activeforeground=self.R["WHITE"], font=(FONT, 9)
+        ).pack(anchor="w")
+        tk.Radiobutton(
+            self.kusurat_hedef_cerceve, text="Kasa bakiyesine", variable=self.kusurat_hedef_var,
+            value="kasa", bg=self.R["PANEL2"], fg=self.R["WHITE"],
+            selectcolor=self.R["INPUT"], activebackground=self.R["PANEL2"],
+            activeforeground=self.R["WHITE"], font=(FONT, 9)
+        ).pack(anchor="w")
+        self.paraustu_yazi = self.odeme_satiri(
+            sag, "Nakit para üstü", "0.00 TL"
+        )
+
+        tk.Frame(sag, bg=self.R["BORDER"], height=1).pack(
+            fill="x", pady=8
+        )
+
+        self.etiket(
+            sag,
+            "Kart gerektiren işlemlerde kart okutmanız istenir.",
+            9, self.R["GRAY"]
+        ).pack(anchor="w", pady=(0, 6))
+
+        self.odeme_hesapla()
+
+    def odeme_satiri(self, parent, baslik, deger, renk=None):
+        satir = tk.Frame(parent, bg=parent.cget("bg"))
+        satir.pack(fill="x", pady=3)
+
+        tk.Label(
+            satir, text=baslik,
+            bg=parent.cget("bg"), fg=self.R["GRAY"],
+            font=(FONT, 9)
+        ).pack(anchor="w")
+
+        yazi = tk.Label(
+            satir, text=deger,
+            bg=parent.cget("bg"),
+            fg=renk or self.R["WHITE"],
+            font=(FONT, 12, "bold")
+        )
+        yazi.pack(anchor="w", pady=(1, 0))
+        return yazi
+
+    # ---------------- SEPET ----------------
+
+    def urun_ekle(self):
+        ad = self.ad_giris.get().strip()
+
+        try:
+            fiyat = self.miktar_al(self.fiyat_giris.get())
+            if not ad or fiyat <= 0:
+                raise ValueError
+        except Exception:
+            messagebox.showerror(
+                "Hatalı ürün",
+                "Ürün adı ve sıfırdan büyük fiyat gir."
+            )
+            return
+
+        self.sepet.append((ad, fiyat, 1))
+        self.ad_giris.delete(0, "end")
+        self.fiyat_giris.delete(0, "end")
+        self.sepet_guncelle()
+
+    def adet_duzenle(self, event):
+        bolge = self.tablo.identify("region", event.x, event.y)
+        sutun = self.tablo.identify_column(event.x)
+        satir = self.tablo.identify_row(event.y)
+
+        # Yalnızca ADET sütununa çift tıklanınca düzenleme açılır.
+        if bolge != "cell" or sutun != "#2" or not satir:
+            return
+
+        index = self.tablo.index(satir)
+        ad, fiyat, eski_adet = self.sepet[index]
+        yeni_adet = simpledialog.askinteger(
+            "Ürün adedi",
+            f"{ad} için yeni adet:",
+            initialvalue=eski_adet,
+            minvalue=1,
+            maxvalue=99999,
+            parent=self.root
+        )
+
+        if yeni_adet is not None:
+            self.sepet[index] = (ad, fiyat, yeni_adet)
+            self.sepet_guncelle()
+
+    def urun_sil(self):
+        secim = self.tablo.selection()
+        if not secim:
+            return
+
+        index = self.tablo.index(secim[0])
+        self.sepet.pop(index)
+        self.sepet_guncelle()
+
+    def sepet_temizle(self):
+        self.sepet.clear()
+        self.sepet_guncelle()
+
+    def sepet_guncelle(self):
+        for satir in self.tablo.get_children():
+            self.tablo.delete(satir)
+
+        for ad, fiyat, adet in self.sepet:
+            self.tablo.insert(
+                "", "end",
+                values=(ad, adet, self.para(fiyat * adet))
+            )
+
+        toplam = self.toplam()
+        self.toplam_yazi.config(text=self.para(toplam))
+        self.odeme_toplam.config(text=self.para(toplam))
+        toplam_adet = sum(adet for ad, fiyat, adet in self.sepet)
+        self.urun_sayisi.config(
+            text=f"ÜRÜN ADEDİ: {toplam_adet}"
+        )
+        self.odeme_hesapla()
+
+    # ---------------- ÖDEME ----------------
+
+    def odeme_degerleri(self):
+        toplam = self.toplam()
+        nakit = self.miktar_al(
+            self.nakit_giris.get() or "0"
+        )
+
+        if nakit < 0 or nakit > toplam:
+            raise ValueError(
+                "Nakit tutarı sepet toplamını aşamaz."
+            )
+
+        kart = toplam - nakit
+        tahsilat = self.yuvarla(kart)
+        fark = tahsilat - kart
+
+        return toplam, nakit, kart, tahsilat, fark
+
+    def odeme_hesapla(self):
+        if not hasattr(self, "nakit_giris"):
+            return
+
+        try:
+            toplam, nakit, kart, tahsilat, fark = (
+                self.odeme_degerleri()
+            )
+
+            self.kart_pay_yazi.config(text=self.para(kart))
+            self.tahsilat_yazi.config(text=self.para(tahsilat))
+            self.fark_yazi.config(text=self.para(fark))
+            self.paraustu_yazi.config(text="0.00 TL")
+
+        except Exception:
+            self.kart_pay_yazi.config(text="Geçersiz tutar")
+            self.tahsilat_yazi.config(text="-")
+            self.fark_yazi.config(text="-")
+            self.paraustu_yazi.config(text="-")
+
+    def odeme_baslat(self):
+        if self.bekleyen is not None:
+            return
+        if not self.sepet:
+            messagebox.showwarning(
+                "Boş sepet",
+                "Önce sepete ürün ekle."
+            )
+            return
+
+        try:
+            toplam, nakit, kart, tahsilat, fark = (
+                self.odeme_degerleri()
+            )
+        except Exception as hata:
+            messagebox.showerror("Ödeme hatası", str(hata))
+            return
+
+        if kart == 0:
+            urunler = self.sepet.copy()
+            self.fis_kaydet(
+                urunler, toplam, nakit,
+                Decimal("0"), Decimal("0"), Decimal("0")
+            )
+            self.odeme_bitti("Nakit ödeme tamamlandı.")
+            self.odeme_fisi_goster({
+                "urunler": urunler,
+                "toplam": toplam,
+                "nakit": nakit,
+                "kart": Decimal("0"),
+                "tahsilat": Decimal("0"),
+                "fark": Decimal("0"),
+                "uid": None,
+                "eski": None,
+                "yeni": None
+            })
+            return
+
+        self.bekleyen = {
+            "tur": "odeme",
+            "toplam": toplam,
+            "nakit": nakit,
+            "kart": kart,
+            "tahsilat": tahsilat,
+            "fark": fark,
+            "fark_hedefi": self.kusurat_hedef_var.get(),
+            "urunler": self.sepet.copy()
+        }
+
+        self.durum.config(text="Ödeme için kart okutun.")
+        self.bekleme_penceresi_ac()
+        self.lcd_yaz("ODEME ICIN", "KARTINIZI OKUTUN")
+
+    def qr_ile_odeme(self):
+        """Sepet için QR ödeme talebi oluşturur ve sonucu canlı takip eder."""
+        if self.rol != "kasa":
+            messagebox.showerror(
+                "QR ödeme yetkisi",
+                "QR ödeme yalnızca kasa oturumu açıkken kullanılabilir.",
+                parent=self.root
+            )
+            return
+        if self.bekleyen is not None:
+            return
+        if not self.sepet:
+            messagebox.showwarning("Boş sepet", "Önce sepete ürün ekle.")
+            return
+
+        try:
+            toplam, nakit, kart, tahsilat, fark = self.odeme_degerleri()
+            if kart <= 0:
+                raise ValueError("QR ödeme için karttan alınacak tutar sıfırdan büyük olmalı.")
+
+            # QR kaydı Firebase'de açılır; QR görseli bu bilgisayarda üretilir.
+            veri = self.firebase.qr_talebi_olustur(
+                KASA_ID, tahsilat, kart, fark, nakit, self.sepet.copy(),
+                self.kusurat_hedef_var.get()
+            )
+            islem_id = str(veri.get("islemId", "")).strip()
+            if not islem_id:
+                raise RuntimeError("Firebase QR talebini oluşturdu ancak işlem kimliği döndürmedi.")
+
+            qr = qrcode.QRCode(box_size=8, border=3)
+            qr.add_data(islem_id)
+            qr.make(fit=True)
+            resim = qr.make_image(fill_color="black", back_color="white").convert("RGB")
+
+            pencere = tk.Toplevel(self.root)
+            pencere.title("QR ile ödeme")
+            pencere.configure(bg=self.R["PANEL"])
+            pencere.transient(self.root)
+            pencere.grab_set()
+
+            foto = ImageTk.PhotoImage(resim)
+            tk.Label(pencere, image=foto, bg="white").pack(padx=18, pady=14)
+            pencere._qr_foto = foto
+            tk.Label(
+                pencere, text=f"Ödenecek: {self.para(tahsilat)}",
+                bg=self.R["PANEL"], fg=self.R["WHITE"],
+                font=(FONT, 14, "bold")
+            ).pack(pady=4)
+
+            durum = tk.Label(
+                pencere, text="QR'ın müşteri tarafından okutulması bekleniyor...",
+                bg=self.R["PANEL"], fg=self.R["CYAN"],
+                font=(FONT, 10), wraplength=300, justify="center"
+            )
+            durum.pack(padx=12, pady=8)
+
+            kapandi = {"deger": False}
+            kontrol_id = {"deger": None}
+
+            def kapat():
+                kapandi["deger"] = True
+                if kontrol_id["deger"] is not None:
+                    try:
+                        pencere.after_cancel(kontrol_id["deger"])
+                    except Exception:
+                        pass
+                try:
+                    pencere.grab_release()
+                except Exception:
+                    pass
+                pencere.destroy()
+
+            tk.Button(
+                pencere, text="PENCEREYİ KAPAT", command=kapat,
+                bg=self.R["INPUT"], fg=self.R["WHITE"],
+                activebackground=self.R["BORDER"], relief="flat",
+                padx=16, pady=7
+            ).pack(pady=(0, 12))
+            pencere.protocol("WM_DELETE_WINDOW", kapat)
+
+            def kontrol():
+                if kapandi["deger"] or not pencere.winfo_exists():
+                    return
+                try:
+                    sonuc = self.firebase.qr_durum(islem_id)
+                    durum_kodu = str(sonuc.get("durum", "bekliyor")).lower()
+
+                    if durum_kodu == "odendi":
+                        kapandi["deger"] = True
+                        pencere.destroy()
+                        # Bakiye sunucuda düşürüldü. Burada yalnızca kasa fişi oluşturulur.
+                        urunler = self.sepet.copy()
+                        self.fis_kaydet(
+                            urunler, toplam, nakit, kart, tahsilat, fark,
+                            uid=sonuc.get("uid"),
+                            fark_hedefi=self.kusurat_hedef_var.get()
+                        )
+                        self.odeme_bitti("QR ödeme onaylandı.")
+                        self.odeme_fisi_goster({
+                            "urunler": urunler, "toplam": toplam,
+                            "nakit": nakit, "kart": kart,
+                            "tahsilat": tahsilat, "fark": fark,
+                            "uid": sonuc.get("uid"), "eski": None, "yeni": None
+                        })
+                        # QR onayında gelen uid alanı Firebase Auth UID'sidir.
+                        # Kart UID'sini bulup buluttan gelen QR hareketini ekrana al.
+                        try:
+                            kart_uid = self.firebase.kart_uid_authuid_bul(sonuc.get("uid"))
+                            if kart_uid:
+                                self.secili_uid = kart_uid
+                                self.bakiyeler[kart_uid] = Decimal(str(
+                                    self.firebase.kart_getir(kart_uid, "0.00")
+                                )).quantize(Decimal("0.01"))
+                                self.kart_bilgi_guncelle(kart_uid)
+                        except Exception as hata:
+                            self.log_yaz("QR sonrası hareket geçmişi yenilenemedi: " + str(hata))
+                        return
+
+                    if durum_kodu in ("iptal", "suresi_doldu", "reddedildi"):
+                        mesajlar = {
+                            "iptal": "Müşteri işlemi iptal etti.",
+                            "suresi_doldu": "QR kodunun süresi doldu.",
+                            "reddedildi": "Müşteri ödemeyi reddetti."
+                        }
+                        durum.config(text=mesajlar[durum_kodu], fg=self.R["RED"])
+                        return
+
+                    if durum_kodu in ("okutuldu", "tarandi", "onay_bekliyor", "onaybekliyor"):
+                        durum.config(
+                            text="QR okutuldu. Müşterinin uygulamadaki ödeme onayı bekleniyor...",
+                            fg=self.R["CYAN"]
+                        )
+                    else:
+                        durum.config(
+                            text="QR'ın müşteri tarafından okutulması bekleniyor...",
+                            fg=self.R["CYAN"]
+                        )
+                except Exception as hata:
+                    durum.config(
+                        text="Bağlantı kontrolü başarısız. Yeniden deneniyor: " + str(hata)[:90],
+                        fg=self.R["CYAN"]
+                    )
+
+                if not kapandi["deger"] and pencere.winfo_exists():
+                    kontrol_id["deger"] = pencere.after(1800, kontrol)
+
+            kontrol_id["deger"] = pencere.after(500, kontrol)
+
+        except Exception as hata:
+            messagebox.showerror("QR ödeme", str(hata))
+
+    def odeme_yap(self, uid, islem):
+        bakiye = self.bakiye(uid)
+        tahsilat = islem["tahsilat"]
+        kart = islem["kart"]
+        fark = islem["fark"]
+        fark_hedefi = islem.get("fark_hedefi", "kart")
+        kasa_aktarimi = fark if fark_hedefi == "kasa" else Decimal("0.00")
+
+        eski = bakiye
+        degisim = -tahsilat if fark_hedefi == "kasa" else (-tahsilat + fark)
+        try:
+            eski, yeni = self.firebase.bakiye_islemi(
+                uid,
+                "ALIŞVERİŞ",
+                kart,
+                f"Kart payı: {self.para(kart)}; Tahsilat: {self.para(tahsilat)}; "
+                f"Küsurat: {self.para(fark)}; Aktarım: {fark_hedefi}",
+                degisim,
+                kasa_aktarimi=kasa_aktarimi,
+                kasa_id=KASA_ID if kasa_aktarimi > 0 and KASA_ID else None
+            )
+            self.bakiyeler[uid] = yeni
+            self.kart_kaydet(uid)
+        except ValueError as hata:
+            if str(hata).startswith("YETERSIZ_BAKIYE|"):
+                mevcut = Decimal(str(hata).split("|", 1)[1])
+                messagebox.showerror(
+                    "Yetersiz bakiye",
+                    "Gerekli: " + self.para(tahsilat)
+                    + "\nGüncel bakiye: " + self.para(mevcut)
+                )
+                self.lcd_yaz("BAKIYE YETERSIZ", self.para(mevcut))
+            else:
+                messagebox.showerror("Ödeme kaydedilemedi", str(hata))
+            return
+        except Exception as hata:
+            messagebox.showerror(
+                "Ödeme kaydedilemedi",
+                "Firebase transaction işlemi tamamlanamadı. Ödeme iptal edildi.\n\n" + str(hata)
+            )
+            self.lcd_yaz("ODEME IPTAL", "BAGLANTI HATASI")
+            return
+
+        self.gecmise_ekle(
+            uid,
+            "ALIŞVERİŞ",
+            kart,
+            f"Kart payı: {self.para(kart)}; "
+            f"Tahsilat: {self.para(tahsilat)}; "
+            f"Küsurat: {self.para(fark)} ({'kart' if fark_hedefi == 'kart' else 'kasa'})",
+            firebase_yaz=False
+        )
+
+        self.fis_kaydet(
+            islem["urunler"],
+            islem["toplam"],
+            islem["nakit"],
+            kart,
+            tahsilat,
+            fark,
+            uid,
+            eski,
+            yeni,
+            fark_hedefi
+        )
+
+        self.kart_bilgi_guncelle(uid)
+        self.lcd_yaz("ODEME TAMAMLANDI", "Kalan " + self.para(yeni))
+        urunler = islem["urunler"]
+        self.odeme_bitti("Kartlı ödeme tamamlandı.")
+        self.odeme_fisi_goster({
+            "urunler": urunler,
+            "toplam": islem["toplam"],
+            "nakit": islem["nakit"],
+            "kart": kart,
+            "tahsilat": tahsilat,
+            "fark": fark,
+            "fark_hedefi": fark_hedefi,
+            "uid": uid,
+            "eski": eski,
+            "yeni": yeni
+        })
+
+    def odeme_bitti(self, mesaj):
+        self.sepet.clear()
+        self.nakit_giris.delete(0, "end")
+        self.nakit_giris.insert(0, "0")
+        self.sepet_guncelle()
+        self.durum.config(text=mesaj)
+
+    # ---------------- ÖDEME FİŞİ ANİMASYONU ----------------
+
+    def odeme_fisi_goster(self, veri):
+        """Terminali aşağıdan çıkarır, ardından fişi yukarı doğru basar."""
+        self.odeme_efekti_temizle()
+        self.odeme_fis_verisi = veri
+        ekran_w = self.root.winfo_screenwidth()
+        ekran_h = self.root.winfo_screenheight()
+
+        self.pos_w = 400
+        # Gövde ekranın altına taşar; alt sınır hiçbir zaman görünmez.
+        self.pos_h = ekran_h + 180
+        self.pos_x = (ekran_w - self.pos_w) // 2
+        self.pos_hedef_y = ekran_h - 145
+        self.fis_genislik = 350
+        self.pos_y = ekran_h + 5
+
+        self.pos_penceresi = tk.Toplevel(self.root)
+        self.pos_penceresi.overrideredirect(True)
+        self.pos_penceresi.protocol("WM_DELETE_WINDOW", self.odeme_efekti_kapat)
+        self.pos_penceresi.configure(bg="#101a2b")
+        self.pos_penceresi.geometry(
+            f"{self.pos_w}x{self.pos_h}+{self.pos_x}+{self.pos_y}"
+        )
+        self.pos_canvas = tk.Canvas(
+            self.pos_penceresi, width=self.pos_w, height=self.pos_h,
+            bg="#101a2b", highlightthickness=0,
+            highlightbackground="#101a2b", highlightcolor="#101a2b"
+        )
+        self.pos_canvas.pack(fill="both", expand=True)
+        self.pos_ciz()
+        self.pos_penceresi.lift()
+        self.pos_animasyon_cikar(0)
+
+    def pos_ciz(self):
+        """Yalnızca fiş yuvası görünen, kavisli köşeli POS gövdesi."""
+        c = self.pos_canvas
+        if c is None:
+            return
+        c.delete("all")
+
+        # Yuvarlatılmış dikdörtgen: gövde ekranın altından devam eder.
+        def kavisli_dortgen(x1, y1, x2, y2, r, **ayarlar):
+            noktalar = [
+                x1+r, y1, x2-r, y1,
+                x2, y1, x2, y1+r,
+                x2, y2-r, x2, y2,
+                x2-r, y2, x1+r, y2,
+                x1, y2, x1, y2-r,
+                x1, y1+r, x1, y1
+            ]
+            return c.create_polygon(
+                noktalar, smooth=True, splinesteps=18, **ayarlar
+            )
+
+        # Dış kasa ve hafif iç yüzey katmanı.
+        kavisli_dortgen(
+            8, 6, self.pos_w - 8, self.pos_h - 6, 30,
+            fill="#111923", outline="#080e16", width=2
+        )
+        kavisli_dortgen(
+            13, 11, self.pos_w - 13, self.pos_h - 11, 26,
+            fill="#263445", outline="#40536a", width=2
+        )
+
+        # POS üzerinde görünen tek ayrıntı: fiş çıkış yuvası.
+        c.create_rectangle(
+            42, 10, self.pos_w - 42, 27,
+            fill="#080d13", outline="#101720", width=2
+        )
+        c.create_line(
+            53, 18, self.pos_w - 53, 18,
+            fill="#46515d", width=2
+        )
+
+    def pos_animasyon_cikar(self, adim):
+        if not self.pos_penceresi or not self.pos_penceresi.winfo_exists():
+            return
+        toplam = 10
+        oran = min(1, adim / toplam)
+        y = int((self.root.winfo_screenheight() + 5) * (1-oran)
+                + self.pos_hedef_y * oran)
+        self.pos_y = y
+        self.pos_penceresi.geometry(
+            f"{self.pos_w}x{self.pos_h}+{self.pos_x}+{y}"
+        )
+        if adim < toplam:
+            self.odeme_animasyon_id = self.root.after(
+                25, lambda: self.pos_animasyon_cikar(adim+1)
+            )
+        else:
+            self.odeme_animasyon_id = None
+            self.root.after(35, self.fis_animasyon_baslat)
+
+    def fis_animasyon_baslat(self):
+        if not self.pos_penceresi or not self.pos_penceresi.winfo_exists():
+            return
+        ekran_h = self.root.winfo_screenheight()
+        self.fis_yukseklik = self.fis_icerik_yuksekligi()
+        self.fis_hedef_y = max(8, self.pos_hedef_y - self.fis_yukseklik + 28)
+        self.fis_x = (self.root.winfo_screenwidth() - self.fis_genislik) // 2
+        self.fis_y = self.pos_hedef_y + 25
+
+        self.fis_penceresi = tk.Toplevel(self.root)
+        self.fis_penceresi.overrideredirect(True)
+        self.fis_penceresi.protocol("WM_DELETE_WINDOW", self.odeme_efekti_kapat)
+        self.fis_penceresi.configure(bg="#263445")
+        self.fis_penceresi.geometry(
+            f"{self.fis_genislik}x1+{self.fis_x}+{self.fis_y}"
+        )
+        self.fis_canvas = tk.Canvas(
+            self.fis_penceresi, width=self.fis_genislik, height=1,
+            bg="#263445", highlightthickness=0
+        )
+        self.fis_canvas.pack(fill="both", expand=True)
+        self.fis_penceresi.lift()
+        self.fis_animasyon_ac(0)
+
+    def fis_icerik_yuksekligi(self):
+        veri = self.odeme_fis_verisi
+        satir = 30 + len(veri["urunler"]) * 24
+        if veri["uid"]:
+            satir += 100
+        ekran_h = self.root.winfo_screenheight()
+        return min(max(360, 285 + satir), max(360, ekran_h - 190))
+
+    def fis_ciz(self, yukseklik):
+        c = self.fis_canvas
+        c.configure(width=self.fis_genislik, height=max(1, yukseklik))
+        c.delete("all")
+        w = self.fis_genislik
+        # Tırtıklar yalnızca kâğıdın üst ve alt kenarında.
+        dis = [0, 8]
+        for x in range(0, w + 1, 12):
+            dis.extend([x, 8 if (x // 12) % 2 == 0 else 0])
+        dis.extend([w, yukseklik - 8])
+        for x in range(w, -1, -12):
+            dis.extend([x, yukseklik - 8 if (x // 12) % 2 == 0 else yukseklik])
+        dis.extend([0, 8])
+        c.create_polygon(dis, fill="#fffdf5", outline="#d8d2c3", width=1)
+
+        veri = self.odeme_fis_verisi
+        y = 22
+        c.create_text(w//2, y, text="ALIŞVERİŞ FİŞİ", fill="#172337",
+                      font=(FONT, 15, "bold"))
+        y += 24
+        c.create_text(w//2, y, text=datetime.now().strftime("%d.%m.%Y   %H:%M:%S"),
+                      fill="#586273", font=(FONT, 8))
+        y += 20
+        c.create_line(25, y, w-25, y, fill="#aeb5bd", dash=(3, 3))
+        y += 15
+        c.create_text(30, y, text="ÜRÜN", anchor="w", fill="#293548",
+                      font=(FONT, 9, "bold"))
+        c.create_text(w-28, y, text="TUTAR", anchor="e", fill="#293548",
+                      font=(FONT, 9, "bold"))
+        y += 18
+        for ad, fiyat, adet in veri["urunler"]:
+            c.create_text(30, y, text=f"{str(ad)[:22]} x {adet}", anchor="w",
+                          fill="#263244", font=(FONT, 9))
+            c.create_text(w-28, y, text=self.para(fiyat * adet), anchor="e",
+                          fill="#263244", font=(FONT, 9))
+            y += 23
+        y += 3
+        c.create_line(25, y, w-25, y, fill="#aeb5bd", dash=(3, 3))
+        y += 20
+        satirlar = [
+            ("TOPLAM", veri["toplam"]),
+            ("NAKİT", veri["nakit"]),
+            ("KART PAYI", veri["kart"]),
+            ("KARTTAN TAHSİLAT", veri["tahsilat"]),
+            ("KÜSURAT AKTARIMI (" + ("KART" if veri.get("fark_hedefi", "kart") == "kart" else "KASA") + ")", veri["fark"])
+        ]
+        for baslik, miktar in satirlar:
+            c.create_text(30, y, text=baslik, anchor="w", fill="#263244",
+                          font=(FONT, 9, "bold" if baslik == "TOPLAM" else "normal"))
+            c.create_text(w-28, y, text=self.para(miktar), anchor="e",
+                          fill="#263244", font=(FONT, 9, "bold" if baslik == "TOPLAM" else "normal"))
+            y += 21
+        if veri["uid"]:
+            y += 4
+            c.create_line(25, y, w-25, y, fill="#aeb5bd", dash=(3, 3))
+            y += 18
+            for baslik, deger in [
+                ("KART UID", veri["uid"]),
+                ("ÖNCEKİ BAKİYE", self.para(veri["eski"])),
+                ("YENİ BAKİYE", self.para(veri["yeni"]))
+            ]:
+                c.create_text(30, y, text=baslik, anchor="w", fill="#263244",
+                              font=(FONT, 8, "bold"))
+                c.create_text(w-28, y, text=deger, anchor="e", fill="#263244",
+                              font=(FONT, 8))
+                y += 19
+        y += 15
+        c.create_text(w//2, y, text="TEŞEKKÜR EDERİZ", fill="#263244",
+                      font=(FONT, 10, "bold"))
+        y += 35
+        # Fişte yalnızca KAPAT düğmesi bulunur.
+        btn_y = min(yukseklik-48, max(20, y))
+        c.create_rectangle(w//2-65, btn_y, w//2+65, btn_y+32,
+                           fill="#263f63", outline="#263f63")
+        c.create_text(w//2, btn_y+16, text="KAPAT", fill="#ffffff",
+                      font=(FONT, 9, "bold"))
+        self.fis_kapat_bolge = (w//2-65, btn_y, w//2+65, btn_y+32)
+
+    def fis_animasyon_ac(self, adim):
+        if not self.fis_penceresi or not self.fis_penceresi.winfo_exists():
+            return
+        hedef = self.fis_yukseklik
+        yuk = min(hedef, max(1, int(hedef * (adim+1) / 12)))
+        y = self.pos_hedef_y + 25 - yuk
+        self.fis_y = y
+        self.fis_penceresi.geometry(
+            f"{self.fis_genislik}x{yuk}+{self.fis_x}+{y}"
+        )
+        self.fis_ciz(yuk)
+        if yuk < hedef:
+            self.odeme_animasyon_id = self.root.after(
+                25, lambda: self.fis_animasyon_ac(adim+1)
+            )
+        else:
+            self.odeme_animasyon_id = None
+            self.fis_ciz(hedef)
+            self.fis_canvas.bind("<Button-1>", self.fis_tiklandi)
+            self.fis_penceresi.lift()
+
+    def fis_tiklandi(self, olay):
+        x1, y1, x2, y2 = self.fis_kapat_bolge
+        if x1 <= olay.x <= x2 and y1 <= olay.y <= y2:
+            self.odeme_efekti_kapat()
+            return "break"
+
+    def odeme_efekti_kapat(self):
+        if self.odeme_animasyon_kapatiliyor:
+            return
+        self.odeme_animasyon_kapatiliyor = True
+        if self.fis_penceresi and self.fis_penceresi.winfo_exists():
+            self.fis_animasyon_kapat(12)
+        else:
+            self.pos_animasyon_indir(0)
+
+    def fis_animasyon_kapat(self, adim):
+        if not self.fis_penceresi or not self.fis_penceresi.winfo_exists():
+            self.pos_animasyon_indir(0)
+            return
+
+        hedef = self.fis_yukseklik
+        oran = max(0, min(1, adim / 12))
+        yuk = max(1, int(hedef * oran))
+
+        # Fişin alt kenarı da yukarı taşınır; kâğıt POS'un içine doğru çekilir.
+        yukari_hareket = int((12 - adim) * 9)
+        y = self.fis_y - yukari_hareket
+
+        self.fis_penceresi.geometry(
+            f"{self.fis_genislik}x{yuk}+{self.fis_x}+{y}"
+        )
+        self.fis_ciz(yuk)
+
+        if adim > 0:
+            self.odeme_animasyon_id = self.root.after(
+                18, lambda: self.fis_animasyon_kapat(adim-1)
+            )
+        else:
+            self.odeme_animasyon_id = None
+            self.fis_penceresi.destroy()
+            self.fis_penceresi = None
+            self.pos_animasyon_indir(0)
+
+    def pos_animasyon_indir(self, adim):
+        if not self.pos_penceresi or not self.pos_penceresi.winfo_exists():
+            self.odeme_efekti_temizle()
+            return
+        toplam = 10
+        oran = min(1, adim / toplam)
+        y = int(self.pos_hedef_y * (1-oran)
+                + (self.root.winfo_screenheight()+5) * oran)
+        self.pos_penceresi.geometry(
+            f"{self.pos_w}x{self.pos_h}+{self.pos_x}+{y}"
+        )
+        if adim < toplam:
+            self.odeme_animasyon_id = self.root.after(
+                22, lambda: self.pos_animasyon_indir(adim+1)
+            )
+        else:
+            self.odeme_animasyon_id = None
+            self.odeme_efekti_temizle()
+
+    def odeme_efekti_temizle(self):
+        if self.odeme_animasyon_id is not None:
+            try:
+                self.root.after_cancel(self.odeme_animasyon_id)
+            except tk.TclError:
+                pass
+            self.odeme_animasyon_id = None
+        for ad in ("fis_penceresi", "pos_penceresi"):
+            pencere = getattr(self, ad, None)
+            if pencere is not None:
+                try:
+                    if pencere.winfo_exists():
+                        pencere.destroy()
+                except tk.TclError:
+                    pass
+                setattr(self, ad, None)
+        self.fis_canvas = None
+        self.pos_canvas = None
+        self.odeme_animasyon_kapatiliyor = False
+        self.odeme_fis_verisi = None
+
+    # ---------------- KART İŞLEMLERİ ----------------
+
+    def kart_arayuzu(self):
+        ana = tk.Frame(self.kart_s, bg=self.R["BG"])
+        ana.pack(fill="both", expand=True, padx=15, pady=15)
+
+        sol = self.panel(ana)
+        sol.pack(side="left", fill="y", padx=(0, 10))
+
+        self.etiket(
+            sol, "KART BİLGİLERİ", 15, None, True
+        ).pack(anchor="w", pady=(0, 15))
+
+        self.kart_uid_yazi = self.etiket(
+            sol, "Kart: Seçilmedi", 11, self.R["GRAY"]
+        )
+        self.kart_uid_yazi.pack(anchor="w", pady=5)
+
+        self.kart_bakiye_yazi = self.etiket(
+            sol, "0.00 TL", 25, self.R["CYAN"], True
+        )
+        self.kart_bakiye_yazi.pack(anchor="w", pady=(10, 20))
+
+        self.etiket(
+            sol, "İşlem tutarı (TL)", 10, self.R["GRAY"]
+        ).pack(anchor="w")
+
+        self.kart_miktar = self.giris(sol, 22)
+        self.kart_miktar.pack(fill="x", pady=(6, 12), ipady=3)
+
+        self.buton(
+            sol, "KARTA PARA YÜKLE",
+            self.yukleme_baslat, self.R["GREEN"]
+        ).pack(fill="x", pady=4)
+
+        self.buton(
+            sol, "KARTTAN PARA ÇEK",
+            self.cekme_baslat, self.R["RED"]
+        ).pack(fill="x", pady=4)
+
+        self.bakiye_sorgula_buton = self.buton(
+            sol, "BAKİYE SORGULA",
+            self.sorgula_baslat
+        )
+        self.bakiye_sorgula_buton.pack(fill="x", pady=4)
+
+        sag = self.panel(ana)
+        sag.pack(side="left", fill="both", expand=True)
+
+        son_ust = tk.Frame(sag, bg=self.R["PANEL"])
+        son_ust.pack(fill="x", pady=(0, 12))
+
+        self.etiket(
+            son_ust, "ÖZEL GEÇMİŞ · SON KART İŞLEMLERİ", 15, None, True
+        ).pack(side="left")
+
+        self.buton(
+            son_ust, "ÖZEL GEÇMİŞİ TEMİZLE",
+            self.kart_gecmisi_temizle, self.R["PANEL2"]
+        ).pack(side="right")
+
+        self.son_islemler = ttk.Treeview(
+            sag,
+            columns=("tarih", "tur", "tutar", "bakiye"),
+            show="headings"
+        )
+
+        for kolon, baslik, genislik in [
+            ("tarih", "TARİH", 150),
+            ("tur", "İŞLEM", 160),
+            ("tutar", "TUTAR", 120),
+            ("bakiye", "BAKİYE", 120)
+        ]:
+            self.son_islemler.heading(kolon, text=baslik)
+            self.son_islemler.column(
+                kolon, width=genislik, anchor="center"
+            )
+
+        self.son_islemler.pack(fill="both", expand=True)
+
+        self.kart_durum = self.etiket(
+            sag, "Kart bekleniyor.", 10, self.R["CYAN"]
+        )
+        self.kart_durum.pack(anchor="w", pady=(12, 0))
+
+    def kart_gecmisi_temizle(self):
+        # Yalnızca seçili kartın sıfırlanabilir özel işlem geçmişini siler.
+        # Kart bakiyesi/kart kaydı ve Alışveriş Fişleri arşivi etkilenmez.
+        uid = self.secili_uid
+        if uid:
+            self.gecmis[uid] = []
+            yol = self.gecmis_dosyasi(uid)
+            try:
+                if os.path.exists(yol):
+                    os.remove(yol)
+            except OSError as hata:
+                messagebox.showerror("Geçmiş temizlenemedi", str(hata))
+                return
+        for satir in self.son_islemler.get_children():
+            self.son_islemler.delete(satir)
+        if hasattr(self, "kart_durum"):
+            self.kart_durum.config(
+                text="Özel kart geçmişi temizlendi. Dijital fiş arşivi korundu."
+            )
+
+    def kart_bilgi_guncelle(self, uid):
+        self.secili_uid = uid
+        self.kart_uid_yazi.config(text="Kart UID: " + uid)
+        self.kart_bakiye_yazi.config(
+            text=self.para(self.bakiye(uid))
+        )
+        self.son_islemler_guncelle(uid)
+        self.gecmis_guncelle()
+
+    def son_islemler_guncelle(self, uid):
+        for satir in self.son_islemler.get_children():
+            self.son_islemler.delete(satir)
+
+        for kayit in self.gecmis.get(uid, [])[:10]:
+            self.son_islemler.insert(
+                "", "end",
+                values=(
+                    kayit["tarih"] + " " + kayit["saat"],
+                    kayit["tur"],
+                    self.para(Decimal(kayit["miktar"])),
+                    self.para(Decimal(kayit["bakiye"]))
+                )
+            )
+
+    def yukleme_baslat(self):
+        self.kart_islem_baslat("yukleme")
+
+    def cekme_baslat(self):
+        self.kart_islem_baslat("cekme")
+
+    def kart_islem_baslat(self, tur):
+        if self.bekleyen is not None:
+            return
+        try:
+            miktar = self.miktar_al(self.kart_miktar.get())
+            if miktar <= 0:
+                raise ValueError
+        except Exception:
+            messagebox.showerror(
+                "Hata", "Pozitif bir tutar gir."
+            )
+            return
+
+        self.bekleyen = {"tur": tur, "miktar": miktar}
+        self.kart_durum.config(
+            text="Kart okutulması bekleniyor..."
+        )
+        self.bekleme_penceresi_ac()
+        self.lcd_yaz("KART ISLEMI", "KARTINIZI OKUTUN")
+    def sorgula_baslat(self):
+        if self.bekleyen is not None:
+            return
+        self.bekleyen = {"tur": "sorgula"}
+        self.bekleme_penceresi_ac()
+        self.lcd_yaz("BAKIYE SORGULA", "KARTINIZI OKUTUN")
+
+    # ---------------- KART BEKLEME PENCERESİ ----------------
+
+    def bekleme_penceresi_ac(self):
+        self.bekleme_penceresi_kapat()
+
+        pencere = tk.Toplevel(self.root)
+        self.bekleme_penceresi = pencere
+        pencere.withdraw()
+        pencere.overrideredirect(True)
+        pencere.configure(bg=self.R["PANEL"])
+        pencere.resizable(False, False)
+
+        genislik, yukseklik = 170, 170
+        x = (self.root.winfo_screenwidth() - genislik) // 2
+        y = (self.root.winfo_screenheight() - yukseklik) // 2
+        pencere.geometry(f"{genislik}x{yukseklik}+{x}+{y}")
+
+        self.bekleme_canvas = tk.Canvas(
+            pencere,
+            width=170,
+            height=170,
+            bg=self.R["PANEL"],
+            highlightthickness=2,
+            highlightbackground=self.R["BORDER"],
+            highlightcolor=self.R["BORDER"]
+        )
+        self.bekleme_canvas.pack()
+
+        pencere.update_idletasks()
+        pencere.deiconify()
+        pencere.lift()
+        pencere.grab_set()
+
+        self.animasyon_acisi = 0
+        self.bekleme_animasyonu()
+        self.iptal_zamanlayici = self.root.after(
+            10000, self.iptal_butonunu_goster
+        )
+
+    def bekleme_animasyonu(self):
+        if not self.bekleme_penceresi:
+            return
+        try:
+            if not self.bekleme_penceresi.winfo_exists():
+                return
+
+            c = self.bekleme_canvas
+            c.delete("all")
+            c.create_oval(
+                48, 48, 122, 122,
+                outline=self.R["BORDER"], width=6
+            )
+            c.create_arc(
+                48, 48, 122, 122,
+                start=self.animasyon_acisi,
+                extent=285,
+                style="arc",
+                outline=self.R["CYAN"],
+                width=6
+            )
+            self.animasyon_acisi = (self.animasyon_acisi - 12) % 360
+            self.animasyon_id = self.root.after(
+                25, self.bekleme_animasyonu
+            )
+        except tk.TclError:
+            return
+
+    def iptal_butonunu_goster(self):
+        self.iptal_zamanlayici = None
+        if not self.bekleme_penceresi:
+            return
+        try:
+            if not self.bekleme_penceresi.winfo_exists():
+                return
+
+            self.bekleme_canvas.pack_forget()
+            self.bekleme_canvas.pack(pady=(0, 4))
+            tk.Button(
+                self.bekleme_penceresi,
+                text="İPTAL ET",
+                command=self.islem_iptal,
+                bg=self.R["RED"],
+                fg="#ffffff",
+                activebackground=self.R["RED"],
+                activeforeground="#ffffff",
+                relief="flat",
+                bd=0,
+                font=(FONT, 10, "bold"),
+                padx=22,
+                pady=7,
+                cursor="hand2"
+            ).pack(pady=(0, 12))
+            self.bekleme_penceresi.geometry(
+                f"170x220+{(self.root.winfo_screenwidth()-170)//2}+"
+                f"{(self.root.winfo_screenheight()-220)//2}"
+            )
+        except tk.TclError:
+            pass
+
+    def bekleme_penceresi_kapat(self):
+        if self.iptal_zamanlayici is not None:
+            try:
+                self.root.after_cancel(self.iptal_zamanlayici)
+            except tk.TclError:
+                pass
+            self.iptal_zamanlayici = None
+
+        if self.animasyon_id is not None:
+            try:
+                self.root.after_cancel(self.animasyon_id)
+            except tk.TclError:
+                pass
+            self.animasyon_id = None
+
+        pencere = self.bekleme_penceresi
+        self.bekleme_penceresi = None
+        if pencere is not None:
+            try:
+                pencere.grab_release()
+                pencere.destroy()
+            except tk.TclError:
+                pass
+
+    def islem_iptal(self):
+        if self.bekleyen is None:
+            self.bekleme_penceresi_kapat()
+            return
+
+        self.bekleyen = None
+        self.bekleme_penceresi_kapat()
+        self.durum.config(text="Kart işlemi iptal edildi.")
+        if hasattr(self, "kart_durum"):
+            self.kart_durum.config(text="İşlem iptal edildi.")
+        self.lcd_yaz("ISLEM IPTAL", "Yeniden deneyin")
+        self.log_yaz("Bekleyen kart işlemi kullanıcı tarafından iptal edildi.")
+
+    # ---------------- KART GEÇMİŞİ ----------------
+
+    def gecmis_arayuzu(self, parent=None):
+        ana = self.panel(parent if parent is not None else self.gecmis_s)
+        ana.pack(fill="both", expand=True, padx=15, pady=15)
+
+        ust = tk.Frame(ana, bg=self.R["PANEL"])
+        ust.pack(fill="x", pady=(0, 15))
+
+        self.etiket(
+            ust, "KART HAREKET DÖKÜMÜ", 15, None, True
+        ).pack(side="left")
+
+        self.gecmis_uid = self.etiket(
+            ust, "Kart seçilmedi", 10, self.R["GRAY"]
+        )
+        self.gecmis_uid.pack(side="right")
+
+        self.buton(
+            ust, "GÖRÜNTÜYÜ TEMİZLE",
+            self.gecmis_goruntusunu_temizle, self.R["PANEL2"]
+        ).pack(side="right", padx=(8, 12))
+
+        self.gecmis_tablo = ttk.Treeview(
+            ana,
+            columns=(
+                "tarih", "saat", "tur",
+                "tutar", "aciklama", "bakiye"
+            ),
+            show="headings"
+        )
+
+        for kolon, baslik, genislik in [
+            ("tarih", "TARİH", 100),
+            ("saat", "SAAT", 80),
+            ("tur", "İŞLEM", 120),
+            ("tutar", "TUTAR", 110),
+            ("aciklama", "AÇIKLAMA", 350),
+            ("bakiye", "SON BAKİYE", 120)
+        ]:
+            self.gecmis_tablo.heading(kolon, text=baslik)
+            self.gecmis_tablo.column(
+                kolon, width=genislik, anchor="center"
+            )
+
+        self.gecmis_tablo.pack(fill="both", expand=True)
+
+        self.gecmis_bilgi = self.etiket(
+            ana,
+            "Kart okutulduğunda geçmişi burada görüntülenir.",
+            10, self.R["GRAY"]
+        )
+        self.gecmis_bilgi.pack(anchor="w", pady=(12, 0))
+
+    def gecmis_goruntusunu_temizle(self):
+        for satir in self.gecmis_tablo.get_children():
+            self.gecmis_tablo.delete(satir)
+        self.gecmis_uid.config(text="Görüntü temizlendi")
+        self.gecmis_bilgi.config(
+            text="Kayıtlı kart geçmişi silinmedi; yalnızca bu tablo temizlendi."
+        )
+
+    def gecmis_guncelle(self):
+        if not hasattr(self, "gecmis_tablo"):
+            return
+
+        for satir in self.gecmis_tablo.get_children():
+            self.gecmis_tablo.delete(satir)
+
+        uid = self.secili_uid
+        if not uid:
+            return
+
+        self.gecmis_uid.config(text="Kart UID: " + uid)
+        yerel = list(self.gecmis.get(uid, []))
+        try:
+            bulut = self.firebase.islemleri_getir(uid)
+        except Exception as hata:
+            bulut = []
+            self.log_yaz("Bulut hareket geçmişi alınamadı: " + str(hata))
+
+        # Bulut kayıtları (özellikle APK üzerinden yapılan QR ödemeleri) öne alınır.
+        kayitlar = []
+        imzalar = set()
+        for kayit in bulut + yerel:
+            imza = (
+                str(kayit.get("tarih", "")), str(kayit.get("saat", "")),
+                str(kayit.get("tur", "")), str(kayit.get("miktar", "")),
+                str(kayit.get("aciklama", "")), str(kayit.get("bakiye", ""))
+            )
+            if imza not in imzalar:
+                imzalar.add(imza)
+                kayitlar.append(kayit)
+
+        def siralama(kayit):
+            try:
+                tarih = datetime.strptime(kayit.get("tarih", ""), "%d.%m.%Y")
+                saat = kayit.get("saat", "00:00:00")
+                return tarih.strftime("%Y%m%d") + saat.replace(":", "")
+            except Exception:
+                return kayit.get("tarih", "") + kayit.get("saat", "")
+
+        kayitlar.sort(key=siralama, reverse=True)
+        self.gecmis[uid] = kayitlar
+
+        for kayit in kayitlar:
+            self.gecmis_tablo.insert(
+                "", "end",
+                values=(
+                    kayit.get("tarih", ""),
+                    kayit.get("saat", ""),
+                    kayit.get("tur", "İşlem"),
+                    self.para(Decimal(str(kayit.get("miktar", "0")))),
+                    kayit.get("aciklama", ""),
+                    self.para(Decimal(str(kayit.get("bakiye", "0"))))
+                )
+            )
+
+        self.gecmis_bilgi.config(
+            text=f"Toplam kayıt: {len(kayitlar)}  •  Bulut ve yerel hareketler"
+        )
+
+    # ---------------- KART OKUMA ----------------
+
+    def kart_okundu(self, uid):
+        # Görüntüleyici/kullanıcı rolü yalnızca başlatılmış bakiye
+        # sorgusunu tamamlayabilir; yükleme, çekim ve ödeme yapamaz.
+        if self.sadece_goruntule and (
+            self.bekleyen is None or self.bekleyen.get("tur") != "sorgula"
+        ):
+            self.log_yaz("Görüntüleme modunda yalnızca bakiye sorgulanabilir.")
+            return
+        self.secili_uid = uid
+        self.bakiyeler.setdefault(uid, Decimal("0.00"))
+        self.gecmis.setdefault(uid, [])
+
+        try:
+            bulut_bakiye = self.firebase.kart_getir(
+                uid, str(self.bakiye(uid))
+            )
+            self.bakiyeler[uid] = Decimal(str(bulut_bakiye)).quantize(Decimal("0.01"))
+            # Güncel bulut bakiyesi yerel önbelleğe de yazılır.
+            self.kart_kaydet_yerel(uid)
+        except Exception as hata:
+            messagebox.showerror(
+                "Firebase bağlantı hatası",
+                "Kart bilgisi çevrim içi veritabanından alınamadı.\n"
+                "Güvenlik için kart işlemi yapılmadı.\n\n" + str(hata)
+            )
+            self.log_yaz("Firebase kart okuma hatası: " + str(hata))
+            return
+
+        self.kart_bilgi_guncelle(uid)
+        self.lcd_yaz("KART OKUNDU", uid)
+
+        if self.bekleyen is None:
+            self.kart_durum.config(
+                text="Kart tanındı. Bakiye: "
+                + self.para(self.bakiye(uid))
+            )
+            self.durum.config(text="Kart tanındı.")
+            return
+
+        islem = self.bekleyen
+        self.bekleyen = None
+        self.bekleme_penceresi_kapat()
+
+        if islem["tur"] == "odeme":
+            self.odeme_yap(uid, islem)
+
+        elif islem["tur"] == "yukleme":
+            miktar = islem["miktar"]
+            try:
+                eski_bakiye, yeni_bakiye = self.firebase.bakiye_islemi(
+                    uid, "YÜKLEME", miktar,
+                    "Kart bakiyesi artırıldı.", miktar
+                )
+                self.bakiyeler[uid] = yeni_bakiye
+                self.kart_kaydet(uid)
+            except Exception as hata:
+                messagebox.showerror("Yükleme başarısız", "Firebase transaction tamamlanamadı:\n" + str(hata))
+                return
+
+            self.gecmise_ekle(
+                uid, "YÜKLEME", miktar,
+                "Kart bakiyesi artırıldı.", firebase_yaz=False
+            )
+
+            self.kart_durum.config(text="Yükleme tamamlandı.")
+            self.lcd_yaz("YUKLEME TAMAM", self.para(miktar))
+
+        elif islem["tur"] == "cekme":
+            miktar = islem["miktar"]
+            try:
+                eski_bakiye, yeni_bakiye = self.firebase.bakiye_islemi(
+                    uid, "ÇEKİM", miktar,
+                    "Kart bakiyesi azaltıldı.", -miktar
+                )
+                self.bakiyeler[uid] = yeni_bakiye
+                self.kart_kaydet(uid)
+                self.gecmise_ekle(
+                    uid, "ÇEKİM", miktar,
+                    "Kart bakiyesi azaltıldı.", firebase_yaz=False
+                )
+                self.kart_durum.config(text="Çekim tamamlandı.")
+                self.lcd_yaz("CEKIM TAMAM", self.para(miktar))
+            except ValueError as hata:
+                if str(hata).startswith("YETERSIZ_BAKIYE|"):
+                    mevcut = Decimal(str(hata).split("|", 1)[1])
+                    self.bakiyeler[uid] = mevcut
+                    messagebox.showerror(
+                        "Yetersiz bakiye",
+                        "Kartta yeterli bakiye bulunmuyor. Güncel bakiye: " + self.para(mevcut)
+                    )
+                else:
+                    messagebox.showerror("Çekim başarısız", str(hata))
+            except Exception as hata:
+                messagebox.showerror("Çekim başarısız", "Firebase transaction tamamlanamadı:\n" + str(hata))
+
+        elif islem["tur"] == "sorgula":
+            self.kart_durum.config(
+                text="Bakiye: " + self.para(self.bakiye(uid))
+            )
+
+        self.kart_bilgi_guncelle(uid)
+
+    # ---------------- CİHAZ İLETİŞİMİ ----------------
+
+    def lcd_yaz(self, satir1, satir2):
+        mesaj = (
+            f"LCD:{str(satir1)[:16]}|"
+            f"{str(satir2)[:16]}\n"
+        )
+
+        self.log_yaz(
+            "GÖNDERİLEN KOMUT: " + mesaj.strip()
+        )
+
+        if self.ser and self.ser.is_open:
+            try:
+                with self.ser_lock:
+                    self.ser.write(mesaj.encode("utf-8"))
+            except Exception as hata:
+                self.log_yaz("LCD hatası: " + str(hata))
+
+    def portlari_yenile(self):
+        try:
+            portlar = sorted(
+                [port.device for port in list_ports.comports()],
+                key=lambda ad: (
+                    not ad.upper().startswith("COM"),
+                    int(ad[3:]) if ad.upper().startswith("COM")
+                    and ad[3:].isdigit() else ad
+                )
+            )
+
+            secili_port = self.com.get()
+            self.com["values"] = portlar
+
+            if secili_port in portlar:
+                self.com.set(secili_port)
+            elif portlar:
+                self.com.set(portlar[0])
+            else:
+                self.com.set("")
+
+            if portlar:
+                self.durum.config(
+                    text=f"{len(portlar)} seri port bulundu."
+                )
+            else:
+                self.durum.config(text="Seri port bulunamadı.")
+
+            self.log_yaz(
+                "Seri portlar tarandı: "
+                + (", ".join(portlar) if portlar else "Port bulunamadı")
+            )
+
+        except Exception as hata:
+            self.durum.config(text="Portlar taranamadı.")
+            self.log_yaz("Port tarama hatası: " + str(hata))
+
+    def baglan(self):
+        if self.ser and self.ser.is_open:
+            return
+
+        try:
+            port = self.com.get().strip()
+
+            if not port:
+                raise ValueError("Port adı boş olamaz.")
+
+            yeni_ser = serial.Serial(
+                port,
+                9600,
+                timeout=0.2
+            )
+
+            self.ser = yeni_ser
+            time.sleep(2)
+
+            self.baglanti_yazi.config(
+                text="● Cihaz bağlı",
+                fg=self.R["GREEN"]
+            )
+
+            self.port_buton.config(
+                text="Kes",
+                command=self.baglantiyi_kes,
+                bg=self.R["RED"]
+            )
+
+            self.durum.config(
+                text="Cihaz bağlantısı kuruldu."
+            )
+
+            self.lcd_yaz("BAGLANTI TAMAM", "Sistem hazir")
+
+            threading.Thread(
+                target=self.arduino_dinle,
+                args=(yeni_ser,),
+                daemon=True
+            ).start()
+
+        except Exception as hata:
+            self.ser = None
+
+            self.baglanti_yazi.config(
+                text="● Bağlantı hatası",
+                fg=self.R["RED"]
+            )
+
+            messagebox.showerror(
+                "Cihaz bağlantı hatası", str(hata)
+            )
+
+    def baglantiyi_kes(self):
+        eski_ser = self.ser
+        self.ser = None
+
+        try:
+            if eski_ser and eski_ser.is_open:
+                eski_ser.close()
+        except Exception as hata:
+            self.log_yaz("Bağlantı kesme hatası: " + str(hata))
+
+        self.port_buton.config(
+            text="Bağlan",
+            command=self.baglan,
+            bg=self.R["BLUE"]
+        )
+
+        self.baglanti_yazi.config(
+            text="● Cihaz bağlı değil",
+            fg=self.R["RED"]
+        )
+
+        self.durum.config(text="Cihaz bağlantısı kesildi.")
+        self.log_yaz("Cihaz bağlantısı kapatıldı.")
+
+    def arduino_dinle(self, baglanti):
+        while self.calisiyor and baglanti.is_open:
+            try:
+                satir = baglanti.readline().decode(
+                    "utf-8", errors="ignore"
+                ).strip()
+
+                if satir:
+                    self.kuyruk.put(
+                        ("LOG", "CİHAZDAN GELEN VERİ: " + satir)
+                    )
+
+                if satir.startswith("CARD:"):
+                    uid = satir[5:].strip().upper()
+                    if uid:
+                        self.kuyruk.put(("CARD", uid))
+
+            except Exception as hata:
+                if baglanti.is_open:
+                    self.kuyruk.put(
+                        ("LOG", "Cihaz okuma hatası: " + str(hata))
+                    )
+                break
+
+        # Worker thread Tkinter'a doğrudan erişemez.
+        # Son mesaj da GUI kuyruğuna bırakılır.
+        self.kuyruk.put(("LOG", "Cihaz bağlantısı sonlandı."))
+
+    def kuyruk_kontrol(self):
+        self.kuyruk_after_id = None
+        if not self.calisiyor:
+            return
+
+        try:
+            while True:
+                try:
+                    tur, veri = self.kuyruk.get_nowait()
+                except queue.Empty:
+                    break
+
+                if tur == "CARD":
+                    self.kart_okundu(veri)
+                elif tur == "LOG":
+                    self.log_yaz(veri)
+
+            if self.calisiyor and self.root.winfo_exists():
+                self.kuyruk_after_id = self.root.after(
+                    100, self.kuyruk_kontrol
+                )
+        except tk.TclError:
+            self.kuyruk_after_id = None
+
+    # ---------------- ÇIKTILAR ----------------
+
+    def cikti_arayuzu(self, parent=None):
+        ana = self.panel(parent if parent is not None else self.gecmis_s)
+        ana.pack(fill="both", expand=True, padx=15, pady=15)
+
+        log_ust = tk.Frame(ana, bg=self.R["PANEL"])
+        log_ust.pack(fill="x", pady=(0, 10))
+
+        self.etiket(
+            log_ust, "SİSTEM ÇIKTILARI",
+            14, None, True
+        ).pack(side="left")
+
+        self.buton(
+            log_ust, "ÇIKTILARI TEMİZLE",
+            self.log_temizle, self.R["PANEL2"]
+        ).pack(side="right")
+
+        self.log_alani = tk.Text(
+            ana,
+            bg=self.R["INPUT"],
+            fg=self.R["WHITE"],
+            insertbackground=self.R["WHITE"],
+            font=("Consolas", 10),
+            relief="flat",
+            state="disabled"
+        )
+        self.log_alani.pack(fill="both", expand=True)
+
+    def log_yaz(self, mesaj):
+        zaman = datetime.now().strftime("%H:%M:%S")
+        tam = f"[{zaman}] {mesaj}"
+        print(tam)
+
+        if hasattr(self, "log_alani"):
+            self.log_alani.config(state="normal")
+            self.log_alani.insert("end", tam + "\n")
+            self.log_alani.see("end")
+            self.log_alani.config(state="disabled")
+
+    def log_temizle(self):
+        self.log_alani.config(state="normal")
+        self.log_alani.delete("1.0", "end")
+        self.log_alani.config(state="disabled")
+
+    # ---------------- ÇIKIŞ ----------------
+
+    def cikis_onayi(self):
+        sonuc = [False]
+
+        pencere = tk.Toplevel(self.root)
+        pencere.withdraw()
+        pencere.overrideredirect(True)
+        pencere.configure(bg=self.R["PANEL"])
+
+        # Glow renkleri
+        if self.tema == "koyu":
+            glow = "#ffffff"
+            glow2 = "#a9caff"
+        else:
+            glow = "#263b60"
+            glow2 = "#64748b"
+
+        genislik = 410
+        yukseklik = 175
+
+        x = (pencere.winfo_screenwidth() - genislik) // 2
+        y = (pencere.winfo_screenheight() - yukseklik) // 2
+
+        pencere.geometry(
+            f"{genislik}x{yukseklik}+{x}+{y}"
+        )
+
+        # Dış glow katmanları
+        dis = tk.Frame(pencere, bg=glow)
+        dis.pack(fill="both", expand=True)
+
+        orta = tk.Frame(dis, bg=glow2)
+        orta.pack(fill="both", expand=True, padx=2, pady=2)
+
+        ic = tk.Frame(orta, bg=self.R["PANEL"])
+        ic.pack(fill="both", expand=True, padx=2, pady=2)
+
+        # Başlık
+        ust = tk.Frame(ic, bg=self.R["PANEL"], height=42)
+        ust.pack(fill="x")
+        ust.pack_propagate(False)
+
+        tk.Label(
+            ust,
+            text="Çıkış",
+            bg=self.R["PANEL"],
+            fg=self.R["WHITE"],
+            font=(FONT, 10, "bold")
+        ).pack(side="left", padx=16, pady=10)
+
+        # Mesaj
+        tk.Label(
+            ic,
+            text="Programdan çıkmak istiyor musunuz?",
+            bg=self.R["PANEL"],
+            fg=self.R["WHITE"],
+            font=(FONT, 11)
+        ).pack(anchor="w", padx=22, pady=(12, 18))
+
+        # Butonlar
+        alt = tk.Frame(ic, bg=self.R["PANEL"])
+        alt.pack(fill="x", padx=16)
+
+        def cevap(deger):
+            sonuc[0] = deger
+            try:
+                pencere.grab_release()
+            except tk.TclError:
+                pass
+            pencere.destroy()
+
+        tk.Button(
+            alt,
+            text="Hayır",
+            command=lambda: cevap(False),
+            bg=self.R["PANEL2"],
+            fg=self.R["WHITE"],
+            activebackground=self.R["BORDER"],
+            activeforeground=self.R["WHITE"],
+            relief="flat",
+            bd=0,
+            font=(FONT, 10),
+            width=11,
+            pady=5,
+            cursor="hand2"
+        ).pack(side="right", padx=(6, 0))
+
+        evet = tk.Button(
+            alt,
+            text="Evet",
+            command=lambda: cevap(True),
+            bg=self.R["BLUE"],
+            fg="#ffffff",
+            activebackground=self.R["CYAN"],
+            activeforeground="#ffffff",
+            relief="flat",
+            bd=0,
+            font=(FONT, 10, "bold"),
+            width=11,
+            pady=5,
+            cursor="hand2"
+        )
+        evet.pack(side="right")
+
+        pencere.bind("<Escape>", lambda e: cevap(False))
+        pencere.protocol(
+            "WM_DELETE_WINDOW",
+            lambda: cevap(False)
+        )
+
+        pencere.update_idletasks()
+        pencere.deiconify()
+        pencere.lift()
+        pencere.focus_force()
+        pencere.grab_set()
+
+        evet.focus_set()
+
+        self.root.wait_window(pencere)
+
+        return sonuc[0]
+
+    def kapat(self):
+        if not self.cikis_onayi():
+            return
+
+        self.calisiyor = False
+
+        # Kapanıştan sonra çalışacak zamanlanmış Tkinter görevlerini iptal et.
+        for gorev in (self.kuyruk_after_id, self.saat_after_id):
+            if gorev is not None:
+                try:
+                    self.root.after_cancel(gorev)
+                except tk.TclError:
+                    pass
+        self.kuyruk_after_id = None
+        self.saat_after_id = None
+
+        self.bekleyen = None
+        self.bekleme_penceresi_kapat()
+        self.odeme_efekti_temizle()
+
+        try:
+            if not self.sadece_goruntule:
+                for uid in self.bakiyeler:
+                    self.kart_kaydet(uid)
+
+            if self.ser and self.ser.is_open:
+                with self.ser_lock:
+                    self.ser.write(b"LCD:KALICI:.        .        .\n")
+                    self.ser.flush()
+                    self.ser.close()
+
+        except Exception as hata:
+            print("Kapanış hatası:", hata)
+
+        self.root.destroy()
+
+
+# ---------------- BAŞLAT ----------------
+
+# Giriş ekranı doğrudan ana Tk penceresinde açılır.
+# Gizli bir Tk penceresine bağlı Toplevel kullanımı bazı Windows/Thonny
+# kurulumlarında pencerenin görünmemesine neden olabiliyor.
+pencere.title("Kasa hesabı")
+pencere.geometry("410x440")
+pencere.resizable(False, False)
+pencere.configure(bg="#172337")
+
+
+def kimlik_penceresi():
+    sonuc = {"firebase": None, "kapat": False}
+    tamamlandi = tk.StringVar(master=pencere, value="")
+
+    tk.Label(pencere, text="KASA SİSTEMİ", bg="#172337", fg="#ffffff",
+             font=(FONT, 17, "bold")).pack(pady=(22, 5))
+    tk.Label(pencere, text="E-posta", bg="#172337", fg="#a9caff").pack(
+        anchor="w", padx=42, pady=(12, 3))
+    email_giris = tk.Entry(pencere, width=34, font=(FONT, 11))
+    email_giris.pack(ipady=5)
+    tk.Label(pencere, text="Şifre", bg="#172337", fg="#a9caff").pack(
+        anchor="w", padx=42, pady=(10, 3))
+    sifre_giris = tk.Entry(pencere, width=34, show="*", font=(FONT, 11))
+    sifre_giris.pack(ipady=5)
+    durum = tk.Label(pencere, text="", bg="#172337", fg="#ffaaaa",
+                     wraplength=330)
+    durum.pack(pady=8)
+
+    def baglanti_hazirla():
+        fb = FirebaseBaglanti.__new__(FirebaseBaglanti)
+        fb.api_key = FIREBASE_API_KEY
+        fb.project_id = FIREBASE_PROJECT_ID
+        fb.id_token = None
+        fb.refresh_token = None
+        fb.token_suresi = 0
+        fb.kart_belgeleri = {}
+        return fb
+
+    def oturumu_tamamla(fb):
+        sonuc["firebase"] = fb
+        tamamlandi.set("ok")
+
+    def giris_yap():
+        email = email_giris.get().strip().lower()
+        sifre = sifre_giris.get()
+        if not email or not sifre:
+            durum.config(text="E-posta ve şifre gerekli.")
+            return
+        try:
+            fb = baglanti_hazirla()
+            fb.oturum_ac(email, sifre)
+            oturumu_tamamla(fb)
+        except Exception as hata:
+            durum.config(text=str(hata))
+
+    def kasa_girisi():
+        sifre = simpledialog.askstring("Kasa Girişi", "Kasa hesabı şifresi:",
+                                       show="*", parent=pencere)
+        if sifre is None:
+            return
+        try:
+            fb = baglanti_hazirla()
+            fb.kasa_girisi(sifre)
+            oturumu_tamamla(fb)
+        except Exception as hata:
+            durum.config(text=str(hata))
+
+    def kayit_ekrani():
+        kayit = tk.Toplevel(pencere)
+        kayit.title("Yeni hesap oluştur")
+        kayit.geometry("420x510")
+        kayit.resizable(False, False)
+        kayit.configure(bg="#172337")
+        kayit.transient(pencere)
+        kayit.grab_set()
+
+        tk.Label(kayit, text="YENİ HESAP OLUŞTUR", bg="#172337", fg="white",
+                 font=(FONT, 16, "bold")).pack(pady=(20, 12))
+        alanlar = []
+        for baslik, gizle in (("E-posta", False), ("Şifre", True),
+                              ("Şifre tekrarı", True), ("RFID kart ID", False)):
+            tk.Label(kayit, text=baslik, bg="#172337", fg="#a9caff").pack(
+                anchor="w", padx=45, pady=(8, 3))
+            giris = tk.Entry(kayit, width=36, font=(FONT, 11),
+                             show="*" if gizle else "")
+            giris.pack(ipady=5)
+            alanlar.append(giris)
+
+        kayit_durum = tk.Label(kayit, text="", bg="#172337", fg="#ffaaaa",
+                               wraplength=340, justify="center")
+        kayit_durum.pack(pady=9)
+
+        def hesap_olustur():
+            email, sifre, tekrar, kart_id = [x.get().strip() for x in alanlar]
+            if not all((email, sifre, tekrar, kart_id)):
+                kayit_durum.config(text="Tüm alanları doldurmalısın.")
+                return
+            if len(sifre) < 6:
+                kayit_durum.config(text="Şifre en az 6 karakter olmalı.")
+                return
+            if sifre != tekrar:
+                kayit_durum.config(text="Şifreler eşleşmiyor.")
+                return
+            if "@" not in email or "." not in email.rsplit("@", 1)[-1]:
+                kayit_durum.config(text="Geçerli bir e-posta adresi gir.")
+                return
+            try:
+                fb = baglanti_hazirla()
+                # Firebase Auth hesabı oluşturulur, ardından RFID kartı bağlanır.
+                fb.kayit_ol(email, sifre)
+                fb.kayit_karti_bagla(kart_id)
+                oturumu_tamamla(fb)
+            except Exception as hata:
+                kayit_durum.config(text=str(hata))
+
+        tk.Button(kayit, text="HESAP OLUŞTUR", command=hesap_olustur,
+                  bg="#138653", fg="white", relief="flat",
+                  font=(FONT, 10, "bold"), padx=18, pady=8).pack(pady=(4, 12))
+        alanlar[0].focus_set()
+        kayit.bind("<Return>", lambda e: hesap_olustur())
+
+    tk.Button(pencere, text="GİRİŞ YAP", command=giris_yap,
+              bg="#2864cc", fg="white", relief="flat", padx=25, pady=8,
+              font=(FONT, 10, "bold")).pack(pady=5)
+    tk.Button(pencere, text="YENİ HESAP OLUŞTUR", command=kayit_ekrani,
+              bg="#138653", fg="white", relief="flat", padx=18, pady=8,
+              font=(FONT, 10, "bold")).pack(pady=5)
+    tk.Button(pencere, text="KASA GİRİŞİ", command=kasa_girisi,
+              bg="#7c4dcc", fg="white", relief="flat", padx=25, pady=8,
+              font=(FONT, 10, "bold")).pack(pady=5)
+
+    def pencereyi_kapat():
+        sonuc["kapat"] = True
+        tamamlandi.set("kapat")
+
+    pencere.protocol("WM_DELETE_WINDOW", pencereyi_kapat)
+    pencere.bind("<Return>", lambda e: giris_yap())
+    pencere.update_idletasks()
+    pencere.lift()
+    pencere.focus_force()
+    email_giris.focus_set()
+
+    pencere.wait_variable(tamamlandi)
+
+    # Giriş/kayıt ekranındaki tüm bileşenleri kaldır; aynı Tk kökü kasa
+    # arayüzü tarafından kullanılmaya devam edecek.
+    for cocuk in pencere.winfo_children():
+        try:
+            cocuk.destroy()
+        except tk.TclError:
+            pass
+
+    return sonuc
+
+
+try:
+    giris_sonucu = kimlik_penceresi()
+    if giris_sonucu["kapat"] or giris_sonucu["firebase"] is None:
+        pencere.destroy()
+        raise SystemExit
+
+    firebase = giris_sonucu["firebase"]
+    uygulama = Kasa(pencere)
+    pencere.mainloop()
+except Exception as hata:
+    try:
+        import traceback
+        traceback.print_exc()
+        messagebox.showerror("Başlatma hatası", str(hata))
+    except Exception:
+        print("Başlatma hatası:", hata)
