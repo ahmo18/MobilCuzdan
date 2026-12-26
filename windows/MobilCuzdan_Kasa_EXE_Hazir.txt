@@ -32,6 +32,7 @@ for modul, paket in PAKETLER.items():
             raise
 
 # Firebase HTTPS bağlantılarında certifi CA deposunu açıkça kullan.
+import os
 import certifi
 os.environ["SSL_CERT_FILE"] = certifi.where()
 os.environ["REQUESTS_CA_BUNDLE"] = certifi.where()
@@ -43,7 +44,6 @@ from serial.tools import list_ports
 import threading
 import queue
 import time
-import os
 import sys
 import json
 import requests
