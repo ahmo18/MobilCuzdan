@@ -2,28 +2,46 @@
 
 Generated: 2026-12-26
 
-This index records the GitHub Actions artifacts returned by the repository API at the time of generation. GitHub Actions artifacts are temporary and expire according to repository retention settings. Use the permanent [GitHub Releases](https://github.com/ahmo18/MobilCuzdan/releases) page for long-term APK downloads.
+This index records GitHub Actions artifacts returned by the repository API at generation time. Actions artifacts are temporary and expire according to repository retention settings. Use the permanent [GitHub Releases](https://github.com/ahmo18/MobilCuzdan/releases) page for long-term APK downloads.
 
-Total artifacts reported by API: **134**. Entries retrieved across the first two API pages: **134**.
+Total artifacts reported by API: **152**. Entries retrieved across the first two API pages: **152**. APK-named artifacts among those entries: **140**.
 
 | Artifact ID | Name | Created (UTC) | Workflow Run ID | Commit SHA | Status |
 |---:|---|---|---:|---|---|
+| 17894080400 | github-pages | 2026-12-26T05:06:51Z | 51900712610 | `719c3d8b82c59cd6abfc68b2204a9dc94d3c6eed` | available |
+| 17894060452 | github-pages | 2026-12-26T05:07:58Z | 51900827468 | `1b38fc6ff262962800da7a611c63ee9005f07410` | available |
+| 17893865776 | MobilCuzdan-APK | 2026-12-26T05:05:15Z | 51900514926 | `929209fd7ab7a2cdbbf36cde819d2101c648cc4d` | available |
 | 17893845505 | MobilCuzdan-APK | 2026-12-26T05:02:12Z | 51900166569 | `7f2e7abed7f6573a51d89f1f11080b94189dc7ba` | available |
 | 17893840576 | MobilCuzdan-APK | 2026-12-26T05:02:23Z | 51900176124 | `48723af2410da11d5bd798d470c327da63cdc8a5` | available |
+| 17893770555 | MobilCuzdan-APK | 2026-12-26T05:05:33Z | 51900518308 | `4e8e8fd55b65608793582e6cf00a93a17ace2f65` | available |
 | 17893755232 | MobilCuzdan-APK | 2026-12-26T04:59:47Z | 51899926071 | `514288b34561207ed7c033fc8cb0d0807d3fcafb` | available |
+| 17893696362 | MobilCuzdan-APK | 2026-12-26T05:03:47Z | 51900353311 | `95b931191ad7ac457d2966542bb798f469ef9c61` | available |
+| 17893692126 | MobilCuzdan-APK | 2026-12-26T05:07:14Z | 51900699466 | `37d875e923d167dfb53de6b718b5aa3c894ff4a8` | available |
+| 17893671376 | MobilCuzdan-APK | 2026-12-26T05:04:19Z | 51900392223 | `4f240a570f569139455a3ab1e8d397e629d0aef1` | available |
+| 17893637163 | MobilCuzdan-APK | 2026-12-26T05:06:16Z | 51900604848 | `091059ff4f0952687529d920dcb64072cb138d87` | available |
+| 17893616681 | github-pages | 2026-12-26T05:05:51Z | 51900603571 | `091059ff4f0952687529d920dcb64072cb138d87` | available |
 | 17893585646 | MobilCuzdan-APK | 2026-12-26T05:00:40Z | 51899993341 | `9e996da0f425a31669b5b98eed85ad0c4b27d893` | available |
 | 17893585621 | MobilCuzdan-APK | 2026-12-26T05:00:23Z | 51899960092 | `9c0c89518f47e269aed43125f3d2de33fe4c894e` | available |
 | 17893561678 | github-pages | 2026-12-26T05:00:54Z | 51900058125 | `208cca4b35a2762d0d42268f615ebb5a0e963baf` | available |
 | 17893526699 | MobilCuzdan-APK | 2026-12-26T05:01:07Z | 51900055933 | `a4459d360737ff2b6315b7b5d1906907465b2043` | available |
+| 17893506402 | MobilCuzdan-APK | 2026-12-26T05:07:16Z | 51900713796 | `719c3d8b82c59cd6abfc68b2204a9dc94d3c6eed` | available |
 | 17893462074 | MobilCuzdan-APK | 2026-12-26T05:00:32Z | 51899969040 | `ec4c188ba6f145548d1951372b847681180624f8` | available |
 | 17893431925 | MobilCuzdan-APK | 2026-12-26T05:02:13Z | 51900181247 | `4c2cbd861d77177f5ed294e32b75dba63f1b011e` | available |
 | 17893416127 | MobilCuzdan-APK | 2026-12-26T05:01:32Z | 51900059459 | `208cca4b35a2762d0d42268f615ebb5a0e963baf` | available |
+| 17893407734 | MobilCuzdan-v3.7-Release | 2026-12-26T05:05:19Z | 51900392362 | `4f240a570f569139455a3ab1e8d397e629d0aef1` | available |
+| 17893368111 | MobilCuzdan-APK | 2026-12-26T05:06:52Z | 51900673805 | `3dbea4da9265729c620dfd5a703b1dfba003857f` | available |
 | 17893327850 | MobilCuzdan-APK | 2026-12-26T05:02:27Z | 51900184680 | `1d51c7315f0f50bb2365d090fd8fde0fb2f6e7c8` | available |
 | 17893236490 | MobilCuzdan-APK | 2026-12-26T05:00:03Z | 51899943939 | `d5559c8ba9fb585400147b1cff5ffb1ce7744b57` | available |
 | 17893226446 | MobilCuzdan-APK | 2026-12-26T05:00:38Z | 51900001248 | `fd272772cc2e8e995bb01994eed8175288ed0659` | available |
+| 17893193332 | MobilCuzdan-APK | 2026-12-26T05:05:02Z | 51900471625 | `97a47c583b8eb1122dab708d3265b0f65128a45a` | available |
+| 17893189082 | MobilCuzdan-APK | 2026-12-26T05:05:19Z | 51900510047 | `72f763cba77f16f4294a5e65a0f1ffc3f6615d8b` | available |
 | 17893178223 | MobilCuzdan-APK | 2026-12-26T05:00:47Z | 51899977164 | `277f7e5429ed4276436643498eaf2dc7e4c767c6` | available |
+| 17893077593 | MobilCuzdan-APK | 2026-12-26T05:05:29Z | 51900504840 | `a302556ad72c3b0ba8c305a3c1e55a69cf117415` | available |
+| 17893034943 | MobilCuzdan-APK | 2026-12-26T05:05:59Z | 51900552414 | `efabda6c91de9ee302ed872ebb3e4b972bec8f5f` | available |
 | 17893033985 | MobilCuzdan-APK | 2026-12-26T05:00:55Z | 51899997834 | `03ab5145e13860166f2b592649bc17228016c51c` | available |
 | 17892899782 | MobilCuzdan-APK | 2026-12-26T05:02:13Z | 51900172522 | `cd3c3632c06aa693f3e04888b050d6d636514b69` | available |
+| 17892872877 | github-pages | 2026-12-26T05:04:02Z | 51900390918 | `4f240a570f569139455a3ab1e8d397e629d0aef1` | available |
+| 17892788316 | MobilCuzdan-APK | 2026-12-26T05:04:00Z | 51900340500 | `0a35c6b8f05172b8f9b85d4445c039644d059617` | available |
 | 17892728320 | github-pages | 2026-12-26T05:02:00Z | 51900199564 | `03d8ac4e407279556cd09abac2978583450a89a7` | available |
 | 17892419347 | MobilCuzdan-APK | 2026-12-26T05:02:25Z | 51900200418 | `03d8ac4e407279556cd09abac2978583450a89a7` | available |
 | 17892409022 | MobilCuzdan-APK | 2026-12-26T05:00:08Z | 51899934987 | `3d07c7f8a462bb191bc2110170cfa67fd60c0148` | available |
