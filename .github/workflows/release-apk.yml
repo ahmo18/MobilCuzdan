@@ -39,8 +39,8 @@ jobs:
 
       - name: Verify release version
         run: |
-          grep -F 'versionCode = 38' app/build.gradle
-          grep -F 'versionName = "3.7"' app/build.gradle
+          grep -F 'versionCode = 38' app/build.gradle.kts
+          grep -F 'versionName = "3.7"' app/build.gradle.kts
 
       - name: Build APK
         run: gradle assembleDebug
