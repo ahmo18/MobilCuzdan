@@ -16,10 +16,13 @@ if not exist "%SOURCE%" (
 set "ICON_ARGS="
 if exist "%ICON%" (
     for %%I in ("%ICON%") do set "ICON=%%~fI"
-    set ICON_ARGS=--icon "%ICON%" --add-data "%ICON%;."
 ) else (
     echo UYARI: Harici ICO bulunamadi. EXE varsayilan simgeyle derlenecek.
+    set "ICON="
 )
+REM ICO yalnizca EXE simgesi olarak kullaniliyor; uygulama calisirken dosyaya ihtiyac duymuyor.
+REM Bu nedenle --add-data kullanilmiyor.
+if defined ICON set ICON_ARGS=--icon "%ICON%"
 for %%S in ("%SOURCE%") do set "SOURCE=%%~fS"
 
 echo MobilCuzdan EXE hazirlaniyor...
