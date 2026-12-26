@@ -5,6 +5,9 @@ on:
   push:
     branches:
       - main
+    paths:
+      - 'patch_update.py'
+      - 'MobilCuzdan_GitHub_Projesi_API_Hazir_JVM17.zip'
 
 concurrency:
   group: mobilcuzdan-android-apk-build
