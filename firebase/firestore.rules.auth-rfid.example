@@ -1,0 +1,164 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function role() {
+      return signedIn()
+        ? (exists(/databases/$(database)/documents/kasa_yetkileri/$(request.auth.uid))
+            ? get(/databases/$(database)/documents/kasa_yetkileri/$(request.auth.uid)).data.rol
+            : 'kullanici')
+        : '';
+    }
+
+    function isTopManager() {
+      return signedIn() && (
+        request.auth.token.email == 'TOP_MANAGER_EMAIL_CONFIGURE_LOCALLY' ||
+        role() == 'bas_yonetici'
+      );
+    }
+
+    function isStaff() {
+      return signedIn() && (
+        request.auth.token.email == 'CASHIER_EMAIL_CONFIGURE_LOCALLY' ||
+        role() in ['kasa', 'yonetici', 'bas_yonetici']
+      );
+    }
+
+    function ownsCard(rfidUid) {
+      return signedIn() &&
+        get(/databases/$(database)/documents/kartlar/$(rfidUid)).data.auth == request.auth.uid;
+    }
+
+    // Auth profilleri istemci tarafından oluşturulamaz veya rol verisi değiştirilemez.
+    match /kullanicilar/{authUid} {
+      allow read: if signedIn() && (request.auth.uid == authUid || isTopManager());
+      allow create, update, delete: if false;
+    }
+
+    // RFID-only kartlar auth alanı olmadan yaşayabilir.
+    // Kullanıcı yalnızca boşta olan kartı kendi hesabına bağlayabilir.
+    match /kartlar/{rfidUid} {
+      allow get: if isStaff() ||
+        (signedIn() && (
+          resource.data.get('auth', resource.data.get('authUid', '')) == request.auth.uid ||
+          !resource.data.keys().hasAny(['auth', 'authUid']) ||
+          resource.data.get('auth', resource.data.get('authUid', '')) == ''
+        ));
+      allow list: if isStaff();
+
+      allow create: if isStaff() ||
+        (signedIn() &&
+          request.resource.data.get('rfid', rfidUid) == rfidUid &&
+          request.resource.data.get('auth', '') == request.auth.uid &&
+          request.resource.data.get('bakiye', 0) == 0 &&
+          request.resource.data.get('aktif', true) == true);
+
+      allow update: if (
+        isStaff() &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['bakiye', 'auth', 'authUid', 'rfid'])
+      ) || (
+        signedIn() &&
+        resource.data.get('auth', resource.data.get('authUid', '')) == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bakiye']) &&
+        request.resource.data.bakiye <= resource.data.bakiye
+      ) || (
+        signedIn() &&
+        (!resource.data.keys().hasAny(['auth', 'authUid']) ||
+          resource.data.get('auth', resource.data.get('authUid', '')) == '') &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['auth', 'rfid']) &&
+        request.resource.data.auth == request.auth.uid &&
+        request.resource.data.rfid == rfidUid
+      );
+
+      allow delete: if isTopManager();
+    }
+
+    // İşlem kayıtlarını kasa personeli yazar; müşteri kendi kartının geçmişini okuyabilir.
+    match /islemler/{islemId} {
+      allow read: if isStaff() ||
+        (signedIn() && resource.data.get('rfid', resource.data.get('uid', '')) != '' &&
+          ownsCard(resource.data.get('rfid', resource.data.get('uid', ''))));
+      allow create: if isStaff();
+      allow update, delete: if false;
+    }
+
+    match /kasalar/{kasaId} {
+      allow read, create: if isStaff();
+      allow update: if isStaff() &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['kasaKusuratBakiye']);
+      allow delete: if isTopManager();
+    }
+
+    match /kasa_islemleri/{islemId} {
+      allow read, create: if isStaff();
+      allow update, delete: if false;
+    }
+
+    match /fisler/{fisId} {
+      allow read, create: if isStaff();
+      allow update, delete: if false;
+    }
+
+    // Rol belgeleri UID ile anahtarlanır. Rolü yalnızca baş yönetici değiştirebilir.
+    match /kasa_yetkileri/{authUid} {
+      allow read: if signedIn() && (request.auth.uid == authUid || isTopManager());
+      allow create, update: if isTopManager() &&
+        request.resource.data.get('auth', authUid) == authUid &&
+        request.resource.data.rol in ['kullanici', 'goruntuleyici', 'yonetici', 'bas_yonetici', 'kasa'];
+      allow delete: if isTopManager() && authUid != request.auth.uid;
+    }
+
+    // Başvurular UID ile saklanır; kullanıcı kendi başvurusunu gönderir/günceller.
+    match /yonetici_istekleri/{authUid} {
+      allow read: if isTopManager() || (signedIn() && (
+        request.auth.uid == authUid ||
+        resource.data.get('auth', resource.data.get('uid', '')) == request.auth.uid
+      ));
+      allow create: if signedIn() &&
+        request.auth.uid == authUid &&
+        request.resource.data.get('auth', authUid) == authUid &&
+        request.resource.data.durum == 'bekliyor';
+      allow update: if isTopManager() || (
+        signedIn() &&
+        (request.auth.uid == authUid ||
+          resource.data.get('auth', resource.data.get('uid', '')) == request.auth.uid) &&
+        request.resource.data.get('auth', request.resource.data.get('uid', '')) == request.auth.uid &&
+        request.resource.data.durum in ['bekliyor', 'reddedildi']
+      );
+      allow delete: if isTopManager();
+    }
+
+    // QR kodu rastgele işlem kimliği taşır. Müşteri yalnızca kendi Auth UID'siyle
+    // talebi sahiplenip onay bekliyor durumuna alabilir. 'odendi' kararı güvenilir
+    // sunucu tarafından verilmelidir; istemci bunu tek başına yazamaz.
+    match /qr_odemeler/{islemId} {
+      allow get: if isStaff() || (signedIn() && (
+        resource.data.get('uid', null) == null ||
+        resource.data.get('uid', '') == request.auth.uid
+      ));
+      allow list: if isStaff();
+      allow create: if isStaff();
+      allow update: if (
+          isStaff() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['durum']) &&
+          request.resource.data.durum == 'suresi_doldu'
+        ) || (
+          signedIn() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'durum']) &&
+          request.resource.data.uid == request.auth.uid &&
+          request.resource.data.durum == 'onay_bekliyor'
+        );
+      allow delete: if isTopManager();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
