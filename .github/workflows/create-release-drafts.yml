@@ -1,3 +1,4 @@
+# Retry tag repair after the previous overlapping workflow run.
 name: Prepare all MobilCuzdan release drafts
 
 concurrency:
