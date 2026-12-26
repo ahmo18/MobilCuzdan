@@ -49,16 +49,22 @@ jobs:
         working-directory: windows
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --windowed `
-            --name "MobilCuzdan" `
-            --icon "MobilCuzdan_Vektor_Kaynakli.ico" `
-            --add-data "MobilCuzdan_Vektor_Kaynakli.ico;." `
-            --distpath "dist" --workpath "build" --specpath "build" `
-            --collect-all certifi --collect-all qrcode `
-            --hidden-import serial.tools.list_ports `
-            --hidden-import serial.tools.list_ports_windows `
+          $icon = (Resolve-Path "MobilCuzdan_Vektor_Kaynakli.ico").Path
+          $pyinstallerArgs = @(
+            "--noconfirm", "--clean", "--onefile", "--windowed",
+            "--name", "MobilCuzdan",
+            "--icon", $icon,
+            "--add-data", "$icon;.",
+            "--distpath", (Join-Path $PWD "dist"),
+            "--workpath", (Join-Path $PWD "build"),
+            "--specpath", (Join-Path $PWD "build"),
+            "--collect-all", "certifi", "--collect-all", "qrcode",
+            "--hidden-import", "serial.tools.list_ports",
+            "--hidden-import", "serial.tools.list_ports_windows",
             "MobilCuzdan_Kasa_EXE_Hazir.py"
-
+          )
+          python -m PyInstaller @pyinstallerArgs
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller returned exit code $LASTEXITCODE" }
       - name: Verify EXE
         working-directory: windows
         shell: pwsh
