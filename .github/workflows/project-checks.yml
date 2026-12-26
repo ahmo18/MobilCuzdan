@@ -1,0 +1,50 @@
+name: Project source checks
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - "Kasa_QR_Firebase/functions/**"
+      - "windows/**"
+      - "tools/**"
+      - ".github/workflows/project-checks.yml"
+  workflow_dispatch:
+
+jobs:
+  source-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Check Node.js syntax
+        run: |
+          node --check backend/index.js
+          node --check Kasa_QR_Firebase/functions/index.js
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check Python source syntax
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+
+          sources = [
+              Path("tools/Firebase_Kurulum_YOL_DEGISKENLI.py"),
+              Path("windows/MobilCuzdan_Kasa_EXE_Hazir.txt"),
+          ]
+          for source in sources:
+              ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
+              print(f"Syntax OK: {source}")
+          PY
