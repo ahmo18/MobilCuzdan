@@ -41,7 +41,7 @@ jobs:
             tag="v$version"
             title="MobilCuzdan $version"
             if gh release view "$tag" >/dev/null 2>&1; then
-              release_id=$(gh api "repos/$repo/releases/tags/$tag" --jq .id)
+              release_id=$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -n 1)
               gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=true -f name="$title" -f body="Historical APK build recovered from Actions artifact. Source commit: $source_sha" >/dev/null
               gh release upload "$tag" "$named#MobilCuzdan-v$version.apk" --clobber
             else
@@ -83,7 +83,7 @@ jobs:
             tag="windows-v$version"
             title="MobilCuzdan Windows Kasa $version"
             if gh release view "$tag" >/dev/null 2>&1; then
-              release_id=$(gh api "repos/$repo/releases/tags/$tag" --jq .id)
+              release_id=$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -n 1)
               gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=true -f name="$title" -f body="Archived Python source snapshot. Version label assigned chronologically; original version number was not recorded." >/dev/null
               gh release upload "$tag" "$target#$filename" --clobber
             else
@@ -109,7 +109,7 @@ jobs:
           PY
           tag="windows-v3.7.1"
           repo="$GITHUB_REPOSITORY"
-          release_id=$(gh api "repos/$repo/releases/tags/$tag" --jq .id)
+          release_id=$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -n 1)
           gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=true -f name="MobilCuzdan Windows Kasa 3.7.1" -f body="Windows cashier release 3.7.1. Includes the EXE and matching Python source, builder, icon and example configuration." >/dev/null
           gh release upload "$tag" \
             "$current#MobilCuzdan_Kasa_3.7.1.py" \
