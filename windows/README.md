@@ -5,7 +5,7 @@ Python kaynak sürümü: **3.7.1**. Bu, Windows kasa uygulamasının sürümüd�
 ## İlk kurulum
 1. `mobilcuzdan_config.example.json` dosyasını `mobilcuzdan_config.json` olarak kopyalayın.
 2. Yerel `mobilcuzdan_config.json` içindeki `kasa_email` ve `bas_yonetici_email` alanlarını kendi Firebase hesaplarınızla doldurun. Gerçek dosya Git'e eklenmemelidir.
-3. `MobilCuzdan_Vektor_Kaynakli.ico` bu klasörde mevcutsa EXE simgesi olarak kullanılır. Dosya yoksa BAT varsayılan uygulama simgesiyle devam eder.
+3. `MobilCuzdan_Vektor_Kaynakli.ico` bu klasörde bulunur ve EXE simgesi olarak kullanılır. Dosya silinirse BAT varsayılan uygulama simgesiyle devam eder.
 4. `MobilCuzdan_EXE_Olustur.bat` dosyasını çalıştırın.
 
 BAT önce Thonny Python'unu, sonra PATH üzerindeki Python'u arar. Gerekli paketleri kurar, derlemeyi geçici klasörde yapar ve yeni EXE başarıyla oluşmadan mevcut `dist/MobilCuzdan.exe` dosyasını değiştirmez. Başarılı derlemeden sonra geçici `build` ve `.spec` kalıntılarını temizler.
