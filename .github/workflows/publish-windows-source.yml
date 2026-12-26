@@ -19,7 +19,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="3.7.3"
+          VERSION="3.7.4"
           mkdir -p package
           cp windows/MobilCuzdan_EXE_Olustur.bat package/
           cp windows/MobilCuzdan_Kasa_EXE_Hazir.txt package/
@@ -32,11 +32,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="windows-v3.7.3"
+          TAG="windows-v3.7.4"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists; refusing to overwrite."
             exit 1
           fi
-          gh release create "$TAG" "MobilCuzdan_Windows_3.7.3.zip" \
-            --title "MobilCuzdan Windows Python 3.7.3" \
+          gh release create "$TAG" "MobilCuzdan_Windows_3.7.4.zip" \
+            --title "MobilCuzdan Windows Python 3.7.4" \
             --notes "Windows BAT derleyicisi güncellendi. Derleme geçici TEMP klasörü oluşturmadan kendi klasöründe yapılır. Bu sürüm yalnızca ZIP içerir."
