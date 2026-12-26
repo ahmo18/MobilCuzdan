@@ -20,7 +20,7 @@ jobs:
 
       - name: Prepare historical APK release drafts
         env:
-          GH_TOKEN: \${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -52,7 +52,7 @@ jobs:
               gh api --method DELETE "repos/$repo/releases/assets/$asset_id" >/dev/null
             fi
             upload_url=$(gh api "repos/$repo/releases/$release_id" --jq '.upload_url')
-            upload_url="\${upload_url%%\{*}"
+            upload_url="${upload_url%%\{*}"
             encoded_name=$(jq -rn --arg name "$asset_name" '$name | @uri')
             curl --fail --silent --show-error \
               -X POST \
@@ -102,7 +102,7 @@ jobs:
 
       - name: Prepare every historical Python source release
         env:
-          GH_TOKEN: \${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -125,6 +125,10 @@ jobs:
                       version = item["version"]
                       filename = item["asset_filename"]
                       source = item["source"]
+                      expected_lines = item["expected_lines"]
+                      actual_lines = len(source.split("\n"))
+                      if actual_lines != expected_lines:
+                          raise SystemExit(f"Line count mismatch in {filename}: {actual_lines} != {expected_lines}")
                       ast.parse(source, filename=filename)
                       (out / filename).write_text(source, encoding="utf-8")
                       notes = (
@@ -168,7 +172,7 @@ jobs:
               gh api --method DELETE "repos/$repo/releases/assets/$asset_id" >/dev/null
             fi
             upload_url=$(gh api "repos/$repo/releases/$release_id" --jq '.upload_url')
-            upload_url="\${upload_url%%\{*}"
+            upload_url="${upload_url%%\{*}"
             encoded_name=$(jq -rn --arg name "$asset_name" '$name | @uri')
             curl --fail --silent --show-error \
               -X POST \
