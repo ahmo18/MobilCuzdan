@@ -209,6 +209,8 @@ jobs:
             "MobilCuzdan Windows Python 3.7.1" \
             "Current Windows cashier source 3.7.1. Personal email addresses were redacted in the archived Python copy.")
           upload_asset "$release_id" "$current" "MobilCuzdan_Windows_3.7.1.py"
+          cp "$current" "release-staging/python/MobilCuzdan_Kasa_EXE_Hazir.txt"
+          upload_asset "$release_id" "release-staging/python/MobilCuzdan_Kasa_EXE_Hazir.txt" "MobilCuzdan_Kasa_EXE_Hazir.txt"
           upload_asset "$release_id" "windows/MobilCuzdan_EXE_Olustur.bat" "MobilCuzdan_EXE_Olustur.bat"
           upload_asset "$release_id" "windows/MobilCuzdan_Vektor_Kaynakli.ico" "MobilCuzdan_Vektor_Kaynakli.ico"
           upload_asset "$release_id" "windows/mobilcuzdan_config.example.json" "mobilcuzdan_config.example.json"
