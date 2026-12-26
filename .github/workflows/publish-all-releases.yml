@@ -1,0 +1,48 @@
+name: Publish all MobilCuzdan releases
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-all-releases.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish every prepared MobilCuzdan draft
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+
+          releases=$(gh api --paginate "repos/$repo/releases?per_page=100" | jq -s 'add')
+          count=$(printf '%s' "$releases" | jq '[.[] | select(.draft == true and (.name | startswith("MobilCuzdan")))] | length')
+          if [ "$count" -ne 96 ]; then
+            echo "Safety check failed: expected exactly 96 MobilCuzdan drafts, found $count."
+            exit 1
+          fi
+
+          printf '%s' "$releases" |
+            jq -r '.[] | select(.draft == true and (.name | startswith("MobilCuzdan"))) | .id' |
+            while IFS= read -r release_id; do
+              [ -n "$release_id" ] || continue
+              gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=false >/dev/null
+              echo "Published release $release_id"
+            done
+
+          remaining=$(gh api --paginate "repos/$repo/releases?per_page=100" |
+            jq -s 'add | [.[] | select(.draft == true and (.name | startswith("MobilCuzdan")))] | length')
+          published=$(gh api --paginate "repos/$repo/releases?per_page=100" |
+            jq -s 'add | [.[] | select(.draft == false and (.name | startswith("MobilCuzdan")))] | length')
+          if [ "$remaining" -ne 0 ] || [ "$published" -ne 96 ]; then
+            echo "Verification failed: published=$published remaining_drafts=$remaining"
+            exit 1
+          fi
+          echo "Success: all 96 MobilCuzdan releases are published."
