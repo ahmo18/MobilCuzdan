@@ -99,8 +99,10 @@ jobs:
               continue
             fi
 
+            target_sha=$(awk -F\x27|\x27 -v tag="$tag" \x27$1 == tag { print $2; exit }\x27 "$tags_file")
+            if [ -z "$target_sha" ]; then echo "Missing target commit for $tag"; exit 1; fi
             gh api --method PATCH "repos/$repo/releases/$release_id" \
-              -F draft=true -f tag_name="$tag" -f target_commitish=main >/dev/null
+              -f tag_name="$tag" -f target_commitish="$target_sha" >/dev/null
             actual=$(gh api "repos/$repo/releases/$release_id" --jq '.tag_name')
             if [ "$actual" != "$tag" ]; then
               echo "Could not repair $name: expected $tag, got $actual"
@@ -128,17 +130,17 @@ jobs:
           mkdir -p release-staging/apk
 
           create_or_get_release() {
-            local tag="$1" title="$2" body="$3"
+            local tag="$1" title="$2" body="$3" target_sha="$4"
             local releases release_id response
             releases=$(gh api "repos/$repo/releases?per_page=100")
             release_id=$(printf '%s' "$releases" | jq -r --arg tag "$tag" '[.[] | select(.tag_name == $tag)] | first | .id // empty')
             if [ -z "$release_id" ]; then
               response=$(gh api --method POST "repos/$repo/releases" \
-                -F draft=true -f tag_name="$tag" -f target_commitish=main -f name="$title" -f body="$body")
+                -F draft=true -f tag_name="$tag" -f target_commitish="$target_sha" -f name="$title" -f body="$body")
               release_id=$(printf '%s' "$response" | jq -r '.id')
             else
               gh api --method PATCH "repos/$repo/releases/$release_id" \
-                -F draft=true -f name="$title" -f body="$body" >/dev/null
+                -f name="$title" -f body="$body" >/dev/null
             fi
             printf '%s' "$release_id"
           }
@@ -180,7 +182,7 @@ jobs:
             tag="v$version"
             title="MobilCuzdan $version"
             body="Historical APK build recovered from GitHub Actions artifact. Source commit: $source_sha. This is an archived build, not necessarily the latest version."
-            release_id=$(create_or_get_release "$tag" "$title" "$body")
+            release_id=$(create_or_get_release "$tag" "$title" "$body" "$source_sha")
             upload_asset "$release_id" "$named" "MobilCuzdan-v$version.apk"
             echo "Prepared APK draft $tag"
           done <<'VERSIONS'
@@ -248,17 +250,17 @@ jobs:
           PY
 
           create_or_get_release() {
-            local tag="$1" title="$2" body="$3"
+            local tag="$1" title="$2" body="$3" target_sha="$4"
             local releases release_id response
             releases=$(gh api "repos/$repo/releases?per_page=100")
             release_id=$(printf '%s' "$releases" | jq -r --arg tag "$tag" '[.[] | select(.tag_name == $tag)] | first | .id // empty')
             if [ -z "$release_id" ]; then
               response=$(gh api --method POST "repos/$repo/releases" \
-                -F draft=true -f tag_name="$tag" -f target_commitish=main -f name="$title" -f body="$body")
+                -F draft=true -f tag_name="$tag" -f target_commitish="$target_sha" -f name="$title" -f body="$body")
               release_id=$(printf '%s' "$response" | jq -r '.id')
             else
               gh api --method PATCH "repos/$repo/releases/$release_id" \
-                -F draft=true -f name="$title" -f body="$body" >/dev/null
+                -f name="$title" -f body="$body" >/dev/null
             fi
             printf '%s' "$release_id"
           }
@@ -288,7 +290,7 @@ jobs:
             tag="windows-v$version"
             title="MobilCuzdan Windows Python $version"
             body="Chronological historical Python source snapshot. Original file: $original. Original timestamp (UTC): $created. Personal email addresses were redacted in the archived copy."
-            release_id=$(create_or_get_release "$tag" "$title" "$body")
+            release_id=$(create_or_get_release "$tag" "$title" "$body" "$GITHUB_SHA")
             upload_asset "$release_id" "release-staging/python/$filename" "$filename"
             echo "Prepared Python draft $tag"
           done < release-staging/python/manifest.tsv
@@ -307,7 +309,8 @@ jobs:
           release_id=$(create_or_get_release \
             "windows-v3.7.1" \
             "MobilCuzdan Windows Python 3.7.1" \
-            "Current Windows cashier source 3.7.1. Personal email addresses were redacted in the archived Python copy.")
+            "Current Windows cashier source 3.7.1. Personal email addresses were redacted in the archived Python copy." \
+            "$GITHUB_SHA")
           upload_asset "$release_id" "$current" "MobilCuzdan_Windows_3.7.1.py"
           cp "$current" "release-staging/python/MobilCuzdan_Kasa_EXE_Hazir.txt"
           upload_asset "$release_id" "release-staging/python/MobilCuzdan_Kasa_EXE_Hazir.txt" "MobilCuzdan_Kasa_EXE_Hazir.txt"
