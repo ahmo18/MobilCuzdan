@@ -1,5 +1,9 @@
 name: Prepare all MobilCuzdan release drafts
 
+concurrency:
+  group: mobilcuzdan-release-drafts
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
@@ -139,8 +143,8 @@ jobs:
                 -F draft=true -f tag_name="$tag" -f target_commitish="$target_sha" -f name="$title" -f body="$body")
               release_id=$(printf '%s' "$response" | jq -r '.id')
             else
-              gh api --method PATCH "repos/$repo/releases/$release_id" \
-                -f name="$title" -f body="$body" >/dev/null
+              patch_payload=$(jq -n --arg tag "$tag" --arg name "$title" --arg body "$body" '{tag_name: $tag, name: $name, body: $body}')
+              gh api --method PATCH "repos/$repo/releases/$release_id" --input - <<< "$patch_payload" >/dev/null
             fi
             printf '%s' "$release_id"
           }
@@ -259,8 +263,8 @@ jobs:
                 -F draft=true -f tag_name="$tag" -f target_commitish="$target_sha" -f name="$title" -f body="$body")
               release_id=$(printf '%s' "$response" | jq -r '.id')
             else
-              gh api --method PATCH "repos/$repo/releases/$release_id" \
-                -f name="$title" -f body="$body" >/dev/null
+              patch_payload=$(jq -n --arg tag "$tag" --arg name "$title" --arg body "$body" '{tag_name: $tag, name: $name, body: $body}')
+              gh api --method PATCH "repos/$repo/releases/$release_id" --input - <<< "$patch_payload" >/dev/null
             fi
             printf '%s' "$release_id"
           }
