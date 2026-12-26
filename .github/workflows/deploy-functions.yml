@@ -26,4 +26,5 @@ jobs:
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
       - name: Cloud Functions dağıt
-        run: firebase deploy --only functions --project pos-sistemi-8c7be --non-interactive
+        working-directory: Kasa_QR_Firebase
+        run: firebase deploy --only functions --project pos-sistemi-8c7be --config firebase.json --non-interactive
