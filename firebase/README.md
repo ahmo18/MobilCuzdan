@@ -4,7 +4,7 @@ This folder contains reference templates only. Nothing here has been deployed to
 
 ## Firestore rules
 
-`firestore.rules.auth-rfid.example` is the saved Auth UID + RFID UID ruleset. Before deploying it:
+`firestore.rules.auth-rfid.example` is the saved Auth UID + RFID UID ruleset. The older `archive/firestore.rules.pre-auth-rfid.example` is retained only for historical comparison. Before deploying it:
 
 1. Back up the currently deployed Firestore rules.
 2. Replace `TOP_MANAGER_EMAIL_CONFIGURE_LOCALLY` and `CASHIER_EMAIL_CONFIGURE_LOCALLY` with the appropriate account emails, or remove the email checks and rely on UID-based roles.
