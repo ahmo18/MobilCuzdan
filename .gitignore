@@ -1,3 +1,10 @@
+# Android / Gradle local files
+.gradle/
+**/build/
+local.properties
+**/local.properties
+google-services.json
+
 # Local Windows cashier settings and build outputs
 windows/mobilcuzdan_config.json
 windows/build/
@@ -14,5 +21,8 @@ windows/__pycache__/
 *.p12
 *.jks
 *.keystore
+*.key
+*.crt
+*.cer
 .env
 .env.*
