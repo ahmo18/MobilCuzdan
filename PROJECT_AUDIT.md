@@ -1,21 +1,19 @@
 # MobilCuzdan Project Audit
 
-Audit date: 2026-12-25
+Audit date: 2026-12-26
 
-This audit separates verified repository facts from work that still needs a device or deployment test. It does not claim that all approximately 70 prior ChatGPT conversations were available as full transcripts.
+This document distinguishes repository evidence from owner-reported manual testing and external deployment state.
 
-## Versioning convention
-
-- Android APK release labels use one decimal place: `3.7`, `3.8`, etc.
-- Windows/Python-only revisions between APK releases use two decimal places after the APK base: `3.7.1`, `3.7.2`, etc.
+## Versioning
+- Android APK releases use one decimal place: `3.7`, `3.8`, etc.
+- Windows/Python-only revisions use two decimal places after the APK base: `3.7.1`, `3.7.2`, etc.
 - Android `versionCode` increases independently and must never be reused.
-- Never invent a missing historical version or relabel an APK without checking its embedded Gradle/version metadata.
+- Do not invent missing historical versions or relabel an APK without checking its embedded Gradle metadata.
 
 ## Android release labels evidenced in repository history
-
 | APK label | Evidence / scope |
 |---|---|
-| 1.1 | Legacy release notes present in repository |
+| 1.1 | Legacy release notes |
 | 2.2 | Release notes and APK build commits |
 | 2.3 | Wallet dashboard redesign |
 | 2.4 | Account registration and wallet creation |
@@ -23,60 +21,62 @@ This audit separates verified repository facts from work that still needs a devi
 | 2.6 | Wallet UI redesign |
 | 2.7 | Branded wallet background and launcher icon |
 | 2.8 | Blue background and adaptive launcher icon |
-| 3.0 | Profile/admin dashboard, transaction history, transfers and donation changes |
+| 3.0 | Profile/admin dashboard, transaction history and other app changes |
 | 3.1 | Home-screen particle animation |
 | 3.4 | Demo labels removed from public app text |
 | 3.5 | Release text and branded APK publication |
 | 3.6 | Auth UID-based roles and optional RFID |
 | 3.7 | QR insufficient-balance status relay |
 
-No verified APK release labels 2.9, 3.2, or 3.3 were found in the inspected repository commit history. These gaps remain intentionally unused.
+No verified APK release labels 2.9, 3.2 or 3.3 were found in the inspected repository history. Those gaps remain unused.
 
 ## Current Android build
-
 - Version: `3.7`
 - Version code: `38`
-- APK source commit: `985a9f8c9ac3ffd0d441a7d5a1ec4691ea44cb9f`
-- Successful workflow run: [#120](https://github.com/ahmo18/MobilCuzdan/actions/runs/51836683030)
-- Artifact ID: `17867702997`
-- Artifact name: `MobilCuzdan-APK`
+- Source change introducing the 3.7 QR status relay: `985a9f8c9ac3ffd0d441a7d5a1ec4691ea44cb9f`
+- Successful Actions build recorded earlier: [workflow run #120](https://github.com/ahmo18/MobilCuzdan/actions/runs/51836683030)
+- Temporary artifact IDs are listed in [APK_BUILD_ARCHIVE_INDEX.md](APK_BUILD_ARCHIVE_INDEX.md).
+- Permanent release workflow: `.github/workflows/release-apk.yml`. Its first run publishes the current version after the workflow file is pushed.
 
-## Current Windows cashier source
+## Current Windows cashier
+- Canonical source: `windows/MobilCuzdan_Kasa_EXE_Hazir.txt`
+- Python source version: `3.7.1`
+- EXE builder: `windows/MobilCuzdan_EXE_Olustur.bat`
+- Vector logo source: `windows/MobilCuzdan_vektorel.svg`
+- Local config example: `windows/mobilcuzdan_config.example.json`
+- Historical source and builder snapshots: `windows/archive/`
 
-The repository currently contains:
-- `windows/MobilCuzdan_Kasa_EXE_Hazir.txt` - complete cashier Python source, assigned Python-only revision `3.7.1`
-- `windows/MobilCuzdan_EXE_Olustur.bat` - Windows EXE build script
-- `windows/MobilCuzdan_vektorel.svg` - vector icon source
-- `windows/mobilcuzdan_config.example.json` - placeholder local configuration
-- `windows/README.md` - build instructions
+The canonical cashier source contains the `yetersiz_bakiye` QR state and user-facing insufficient-balance text. Personal emails are read from local configuration rather than committed source.
 
-The private local configuration file is ignored by Git. The cashier source must not embed personal account emails or other private deployment settings in this public repository. The optional binary ICO is not currently included; the BAT is designed to build without it.
-
-## Confirmed Android/backend changes
-
-- QR payment approval is routed through the Render backend endpoint `/qrOdemeOnayla`.
+## Confirmed source-level changes
+- Android QR approval is routed through backend endpoint `/qrOdemeOnayla`.
 - Android QR approval uses the authenticated account token.
+- HTTP 409 / `INSUFFICIENT_BALANCE` is relayed to the cashier-facing QR record as `yetersiz_bakiye`.
+- Cashier UI recognizes `yetersiz_bakiye` and displays a clear failure message.
 - QR payment history is associated with card UID for cashier and Android history.
 - Legacy QR transactions are included in Android history.
 - Transaction history sorting uses the full transaction date/time.
 - Manager-side balance editing was removed from the Android app.
-- HTTP 409 / `INSUFFICIENT_BALANCE` is relayed to the cashier-facing QR record as `yetersiz_bakiye`.
+- Auth UID identifies the account; RFID UID identifies the physical card. RFID is optional for an Auth account.
 
-## Remaining work / tests
+## Manual testing status
+The project owner reports that the project's manual tests have been completed. This audit records that report and does not repeat or independently witness device tests. Detailed test logs/results were not included with this audit update.
 
-1. Test a successful QR payment on a real Android device.
-2. Test insufficient-balance QR payment and verify the cashier displays the correct message.
-3. Test QR cancellation and expiry, and verify the cashier state/message for each.
-4. Build and launch the Windows cashier EXE on the target Windows machine.
-5. Verify cashier UI on the actual machine: theme contrast, payment-button layout, QR transaction history, and cashier-role label.
-6. Confirm the deployed Render backend matches the repository's current backend source.
-7. Compare older Python source snapshots from conversation/library history and assign `3.x.1`, `3.x.2` revisions only when their order and contents are established.
-8. Create permanent GitHub Releases for selected verified APKs if long-term binary preservation is required. Actions artifacts expire; the archive index is not a substitute for Releases.
+## Firebase and security files
+- `firebase/firestore.rules.auth-rfid.example` is a redacted template only. It has not been deployed to the live Firebase project by this repository update.
+- `tools/Firebase_Kurulum_YOL_DEGISKENLI.py` is an optional migration helper. It was not run.
+- Back up Firestore before using the migration helper. Review the rule template against live data and test before deployment.
+- Local config and service-account credential patterns are ignored by Git. Never commit service-account JSON, private keys, tokens, passwords or live config.
 
-## Build archive
+## Historical source archive
+Seven cashier snapshots from 2026-12-23 through 2026-12-25 and two historical BAT builders are preserved in `windows/archive/`. Actual email addresses and the embedded Firebase client API key were replaced with placeholders. The archive README records original file sizes and original SHA-256 values. Redacted archive files are for historical comparison and are not drop-in runnable builds.
 
-See [APK_BUILD_ARCHIVE_INDEX.md](APK_BUILD_ARCHIVE_INDEX.md) for the artifact IDs and associated commit/workflow IDs returned by GitHub Actions.
+## Remaining external verification
+- The repository cannot prove that the deployed Render service currently runs the same commit as `backend/index.js`; this requires access to the Render deployment dashboard or its deployment metadata.
+- The repository cannot prove that locally generated Windows EXE files are present on the owner's PC. The BAT source is included so the EXE can be rebuilt.
+- Historical conversation retrieval surfaced selected summaries and saved files, not complete transcripts of every prior conversation.
 
-## Scope and limitations
-
-Conversation retrieval surfaced selected summaries and files, not complete transcripts of all approximately 70 chats. Repository commit history and available artifacts were inspected, but a complete historical source-by-source comparison is still outstanding. The artifact index records build artifacts, not guaranteed embedded APK version labels.
+## Archive references
+- [APK build archive index](APK_BUILD_ARCHIVE_INDEX.md)
+- [Historical Windows source archive](windows/archive/README.md)
+- [Firebase setup and rules notes](firebase/README.md)
