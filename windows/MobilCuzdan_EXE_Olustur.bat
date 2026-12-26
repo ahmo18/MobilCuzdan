@@ -43,6 +43,7 @@ if errorlevel 1 goto hata
 
 echo.
 echo Gerekli paketler kuruluyor...
+rem Release 3.7.4 certificate initialization fix.
 rem Firebase SSL sertifika dosyalari EXE icine dahil edilir.
 "%PYTHON_EXE%" -m pip install --upgrade pyinstaller requests pyserial certifi "qrcode[pil]" Pillow
 if errorlevel 1 goto hata
