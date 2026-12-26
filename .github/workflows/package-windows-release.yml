@@ -1,6 +1,9 @@
 name: Package Windows EXE Builder Release
 
 on:
+  push:
+    paths:
+      - '.github/workflows/package-windows-release.yml'
   workflow_dispatch:
 
 permissions:
