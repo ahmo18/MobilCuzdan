@@ -19,7 +19,7 @@ jobs:
 
       - name: Prepare historical APK release drafts
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -67,7 +67,7 @@ jobs:
 
       - name: Prepare Windows Python source release drafts
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
