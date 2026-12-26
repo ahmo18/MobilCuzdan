@@ -119,7 +119,7 @@ jobs:
           count = 0
 
           with manifest.open("w", encoding="utf-8", newline="") as index:
-              for bundle in sorted(archive.glob("*.json")):
+              for bundle in sorted(archive.glob("full-*.json")):
                   data = json.loads(bundle.read_text(encoding="utf-8"))
                   for item in data["versions"]:
                       version = item["version"]
