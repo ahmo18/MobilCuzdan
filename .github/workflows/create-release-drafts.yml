@@ -99,7 +99,7 @@ jobs:
               continue
             fi
 
-            target_sha=$(awk -F\x27|\x27 -v tag="$tag" \x27$1 == tag { print $2; exit }\x27 "$tags_file")
+            target_sha=$(awk -F"|" -v tag="$tag" '$1 == tag { print $2; exit }' "$tags_file")
             if [ -z "$target_sha" ]; then echo "Missing target commit for $tag"; exit 1; fi
             gh api --method PATCH "repos/$repo/releases/$release_id" \
               -f tag_name="$tag" -f target_commitish="$target_sha" >/dev/null
