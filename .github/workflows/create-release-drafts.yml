@@ -1,0 +1,126 @@
+name: Prepare all MobilCuzdan release drafts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/create-release-drafts.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  prepare-drafts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Prepare historical APK release drafts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-staging
+          repo="$GITHUB_REPOSITORY"
+          while IFS='|' read -r version artifact_id source_sha; do
+            [ -n "$version" ] || continue
+            folder="release-staging/apk-$version"
+            mkdir -p "$folder"
+            zip="$folder/artifact.zip"
+            gh api "repos/$repo/actions/artifacts/$artifact_id/zip" > "$zip"
+            unzip -j -o "$zip" '*.apk' -d "$folder"
+            apk=$(find "$folder" -maxdepth 1 -type f -iname '*.apk' | head -n 1)
+            if [ -z "$apk" ]; then echo "APK missing for $version"; exit 1; fi
+            named="$folder/MobilCuzdan-v$version.apk"
+            mv "$apk" "$named"
+            notes="$folder/RELEASE_NOTES.md"
+            printf '# MobilCuzdan %s\n\nHistorical APK build recovered from GitHub Actions artifact.\n\nSource commit: `%s`\n\nThis is an archived build, not necessarily the latest version.\n' "$version" "$source_sha" > "$notes"
+            tag="v$version"
+            title="MobilCuzdan $version"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              release_id=$(gh api "repos/$repo/releases/tags/$tag" --jq .id)
+              gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=true -f name="$title" -f body="Historical APK build recovered from Actions artifact. Source commit: $source_sha" >/dev/null
+              gh release upload "$tag" "$named#MobilCuzdan-v$version.apk" --clobber
+            else
+              gh release create "$tag" "$named#MobilCuzdan-v$version.apk" --draft --title "$title" --notes-file "$notes" --target "$source_sha"
+            fi
+            echo "Prepared APK draft $tag"
+          done <<'VERSIONS'
+1.1|17247048331|5ed5da66a414bdf0eb5d4bf8a36e2b754388c5a7
+2.2|17248893488|2b4ad1d9a7f6153c54d972421f984daf7b96c95d
+2.3|17252446121|8a6a8823b990f2db82775dc1477672b2cc57bb6e
+2.4|17252159685|7cf8c90f705c1e0108ac54717e1f4799abfa298c
+2.5|17253816744|0b97062c74ae9024c94f2ef9e992311caafc6532
+2.6|17252754823|4f12de2b8e59cdbdee15f98098c3078bc4e84c5c
+2.7|17254546814|dfcc4d23845a2f73ec9e5da9a7b3ed53292be79f
+2.8|17255105731|956abf8f0f709b848e6b3e3476e561fb99b9f021
+3.0|17258671837|9ab1864c8689a499a6021c5243b3522ea32c01dc
+3.1|17683640312|8559def4e933760c1cd7cedd38b38630cf81012e
+3.4|17683909382|3576301b8a7bce5a530eb55229d6a04d82c96b59
+3.5|17685411514|9a0f48da9e219a6cad38b5aba2c447839f0c713d
+3.6|17865352851|c672e02eddb54fea6702dc619f167f7f4507dbbd
+3.7|17867702997|985a9f8c9ac3ffd0d441a7d5a1ec4691ea44cb9f
+VERSIONS
+
+      - name: Prepare Windows Python source release drafts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          mkdir -p release-staging/python
+          make_python_release() {
+            version="$1"; source="$2"; filename="$3"
+            target="release-staging/python/$filename"
+            cp "$source" "$target"
+            python - "$target" <<'PY'
+          import ast, pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          ast.parse(p.read_text(encoding='utf-8-sig'), filename=str(p))
+          print(f'Syntax OK: {p.name}')
+          PY
+            notes="release-staging/python/notes-$version.md"
+            printf '# MobilCuzdan Windows Kasa %s\n\nArchived Python source snapshot. The version label is assigned by chronological order for this release archive; the original snapshot did not contain a reliable version number.\n\nBefore use, configure local Firebase account settings and keep private configuration outside the repository.\n' "$version" > "$notes"
+            tag="windows-v$version"
+            title="MobilCuzdan Windows Kasa $version"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              release_id=$(gh api "repos/$repo/releases/tags/$tag" --jq .id)
+              gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=true -f name="$title" -f body="Archived Python source snapshot. Version label assigned chronologically; original version number was not recorded." >/dev/null
+              gh release upload "$tag" "$target#$filename" --clobber
+            else
+              gh release create "$tag" "$target#$filename" --draft --title "$title" --notes-file "$notes" --target "$GITHUB_SHA"
+            fi
+            echo "Prepared Python draft $tag"
+          }
+          make_python_release 3.4.1 windows/archive/2026-12-23_1549_qr-gecmisi-tema.txt MobilCuzdan_Kasa_3.4.1.py
+          make_python_release 3.4.2 windows/archive/2026-12-23_1557_tema-buton-duzeltmesi.txt MobilCuzdan_Kasa_3.4.2.py
+          make_python_release 3.5.1 windows/archive/2026-12-24_0149_kasa-exe.txt MobilCuzdan_Kasa_3.5.1.py
+          make_python_release 3.5.2 windows/archive/2026-12-25_1623_kasa-exe.txt MobilCuzdan_Kasa_3.5.2.py
+          make_python_release 3.5.3 windows/archive/2026-12-25_1628_kasa-exe.txt MobilCuzdan_Kasa_3.5.3.py
+          make_python_release 3.6.1 windows/archive/2026-12-25_1746_auth-rfid.txt MobilCuzdan_Kasa_3.6.1.py
+          make_python_release 3.7.0 windows/archive/2026-12-25_1934_qr-yetersiz-bakiye.txt MobilCuzdan_Kasa_3.7.0.py
+
+          current="release-staging/python/MobilCuzdan_Kasa_3.7.1.py"
+          cp windows/MobilCuzdan_Kasa_EXE_Hazir.txt "$current"
+          python - "$current" <<'PY'
+          import ast, pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          ast.parse(p.read_text(encoding='utf-8-sig'), filename=str(p))
+          print(f'Syntax OK: {p.name}')
+          PY
+          tag="windows-v3.7.1"
+          repo="$GITHUB_REPOSITORY"
+          release_id=$(gh api "repos/$repo/releases/tags/$tag" --jq .id)
+          gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=true -f name="MobilCuzdan Windows Kasa 3.7.1" -f body="Windows cashier release 3.7.1. Includes the EXE and matching Python source, builder, icon and example configuration." >/dev/null
+          gh release upload "$tag" \
+            "$current#MobilCuzdan_Kasa_3.7.1.py" \
+            windows/MobilCuzdan_EXE_Olustur.bat \
+            windows/MobilCuzdan_Vektor_Kaynakli.ico \
+            windows/mobilcuzdan_config.example.json \
+            windows/README.md --clobber
+          echo "Prepared current Windows source draft $tag"
