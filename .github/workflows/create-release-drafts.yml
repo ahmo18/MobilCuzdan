@@ -5,10 +5,11 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/create-release-drafts.yml"
-      - "README.md"
+      - "windows/archive-history/**"
   workflow_dispatch:
 
-permissions: write-all
+permissions:
+  contents: write
 
 jobs:
   prepare-drafts:
@@ -19,34 +20,68 @@ jobs:
 
       - name: Prepare historical APK release drafts
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: \${{ secrets.RELEASE_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p release-staging
           repo="$GITHUB_REPOSITORY"
+          mkdir -p release-staging/apk
+
+          create_or_get_release() {
+            local tag="$1" title="$2" body="$3"
+            local releases release_id response
+            releases=$(gh api "repos/$repo/releases?per_page=100")
+            release_id=$(printf '%s' "$releases" | jq -r --arg tag "$tag" '[.[] | select(.tag_name == $tag)] | first | .id // empty')
+            if [ -z "$release_id" ]; then
+              response=$(gh api --method POST "repos/$repo/releases" \
+                -F draft=true -f tag_name="$tag" -f name="$title" -f body="$body")
+              release_id=$(printf '%s' "$response" | jq -r '.id')
+            else
+              gh api --method PATCH "repos/$repo/releases/$release_id" \
+                -F draft=true -f name="$title" -f body="$body" >/dev/null
+            fi
+            printf '%s' "$release_id"
+          }
+
+          upload_asset() {
+            local release_id="$1" file="$2" asset_name="$3"
+            local assets asset_id upload_url encoded_name
+            assets=$(gh api "repos/$repo/releases/$release_id/assets?per_page=100")
+            asset_id=$(printf '%s' "$assets" | jq -r --arg name "$asset_name" '[.[] | select(.name == $name)] | first | .id // empty')
+            if [ -n "$asset_id" ]; then
+              gh api --method DELETE "repos/$repo/releases/assets/$asset_id" >/dev/null
+            fi
+            upload_url=$(gh api "repos/$repo/releases/$release_id" --jq '.upload_url')
+            upload_url="\${upload_url%%\{*}"
+            encoded_name=$(jq -rn --arg name "$asset_name" '$name | @uri')
+            curl --fail --silent --show-error \
+              -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@$file" \
+              "$upload_url?name=$encoded_name" >/dev/null
+          }
+
           while IFS='|' read -r version artifact_id source_sha; do
             [ -n "$version" ] || continue
-            folder="release-staging/apk-$version"
+            folder="release-staging/apk/$version"
             mkdir -p "$folder"
             zip="$folder/artifact.zip"
             gh api "repos/$repo/actions/artifacts/$artifact_id/zip" > "$zip"
-            unzip -j -o "$zip" '*.apk' -d "$folder"
-            apk=$(find "$folder" -maxdepth 1 -type f -iname '*.apk' | head -n 1)
+            unzip -j -o "$zip" '*.apk' -d "$folder" >/dev/null
+            apk=$(find "$folder" -maxdepth 1 -type f -iname '*.apk' ! -name 'MobilCuzdan-v*.apk' | head -n 1)
+            if [ -z "$apk" ]; then
+              apk=$(find "$folder" -maxdepth 1 -type f -iname "MobilCuzdan-v$version.apk" | head -n 1)
+            fi
             if [ -z "$apk" ]; then echo "APK missing for $version"; exit 1; fi
             named="$folder/MobilCuzdan-v$version.apk"
-            mv "$apk" "$named"
-            notes="$folder/RELEASE_NOTES.md"
-            printf '# MobilCuzdan %s\n\nHistorical APK build recovered from GitHub Actions artifact.\n\nSource commit: `%s`\n\nThis is an archived build, not necessarily the latest version.\n' "$version" "$source_sha" > "$notes"
+            if [ "$apk" != "$named" ]; then mv -f "$apk" "$named"; fi
             tag="v$version"
             title="MobilCuzdan $version"
-            if gh release view "$tag" >/dev/null 2>&1; then
-              release_id=$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -n 1)
-              gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=true -f name="$title" -f body="Historical APK build recovered from Actions artifact. Source commit: $source_sha" >/dev/null
-              gh release upload "$tag" "$named#MobilCuzdan-v$version.apk" --clobber
-            else
-              gh release create "$tag" "$named#MobilCuzdan-v$version.apk" --draft --title "$title" --notes-file "$notes" --target "$source_sha"
-            fi
+            body="Historical APK build recovered from GitHub Actions artifact. Source commit: $source_sha. This is an archived build, not necessarily the latest version."
+            release_id=$(create_or_get_release "$tag" "$title" "$body")
+            upload_asset "$release_id" "$named" "MobilCuzdan-v$version.apk"
             echo "Prepared APK draft $tag"
           done <<'VERSIONS'
           1.1|17247048331|5ed5da66a414bdf0eb5d4bf8a36e2b754388c5a7
@@ -65,56 +100,113 @@ jobs:
           3.7|17867702997|985a9f8c9ac3ffd0d441a7d5a1ec4691ea44cb9f
           VERSIONS
 
-      - name: Prepare Windows Python source release drafts
+      - name: Prepare every historical Python source release
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: \${{ secrets.RELEASE_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
           repo="$GITHUB_REPOSITORY"
           mkdir -p release-staging/python
-          make_python_release() {
-            version="$1"; source="$2"; filename="$3"
-            target="release-staging/python/$filename"
-            cp "$source" "$target"
-            # Historical snapshots are preserved as-is, including any bugs present at the time.
-            notes="release-staging/python/notes-$version.md"
-            printf '# MobilCuzdan Windows Kasa %s\n\nArchived Python source snapshot. The version label is assigned by chronological order for this release archive; the original snapshot did not contain a reliable version number.\n\nBefore use, configure local Firebase account settings and keep private configuration outside the repository.\n' "$version" > "$notes"
-            tag="windows-v$version"
-            title="MobilCuzdan Windows Kasa $version"
-            if gh release view "$tag" >/dev/null 2>&1; then
-              release_id=$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -n 1)
-              gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=true -f name="$title" -f body="Archived Python source snapshot. Version label assigned chronologically; original version number was not recorded." >/dev/null
-              gh release upload "$tag" "$target#$filename" --clobber
-            else
-              gh release create "$tag" "$target#$filename" --draft --title "$title" --notes-file "$notes" --target "$GITHUB_SHA"
-            fi
-            echo "Prepared Python draft $tag"
-          }
-          make_python_release 3.4.1 windows/archive/2026-12-23_1549_qr-gecmisi-tema.txt MobilCuzdan_Kasa_3.4.1.py
-          make_python_release 3.4.2 windows/archive/2026-12-23_1557_tema-buton-duzeltmesi.txt MobilCuzdan_Kasa_3.4.2.py
-          make_python_release 3.5.1 windows/archive/2026-12-24_0149_kasa-exe.txt MobilCuzdan_Kasa_3.5.1.py
-          make_python_release 3.5.2 windows/archive/2026-12-25_1623_kasa-exe.txt MobilCuzdan_Kasa_3.5.2.py
-          make_python_release 3.5.3 windows/archive/2026-12-25_1628_kasa-exe.txt MobilCuzdan_Kasa_3.5.3.py
-          make_python_release 3.6.1 windows/archive/2026-12-25_1746_auth-rfid.txt MobilCuzdan_Kasa_3.6.1.py
-          make_python_release 3.7.0 windows/archive/2026-12-25_1934_qr-yetersiz-bakiye.txt MobilCuzdan_Kasa_3.7.0.py
+          python - <<'PY'
+          import ast
+          import json
+          from pathlib import Path
 
-          current="release-staging/python/MobilCuzdan_Kasa_3.7.1.py"
-          cp windows/MobilCuzdan_Kasa_EXE_Hazir.txt "$current"
-          python - "$current" <<'PY'
-          import ast, pathlib, sys
-          p = pathlib.Path(sys.argv[1])
-          ast.parse(p.read_text(encoding='utf-8-sig'), filename=str(p))
-          print(f'Syntax OK: {p.name}')
+          archive = Path("windows/archive-history")
+          out = Path("release-staging/python")
+          manifest = out / "manifest.tsv"
+          count = 0
+
+          with manifest.open("w", encoding="utf-8", newline="") as index:
+              for bundle in sorted(archive.glob("*.json")):
+                  data = json.loads(bundle.read_text(encoding="utf-8"))
+                  for item in data["versions"]:
+                      version = item["version"]
+                      filename = item["asset_filename"]
+                      source = item["source"]
+                      ast.parse(source, filename=filename)
+                      (out / filename).write_text(source, encoding="utf-8")
+                      notes = (
+                          f"# MobilCuzdan Windows Python {version}\n\n"
+                          f"Chronological source archive. Original file: {item['original_filename']}.\n\n"
+                          f"Original file date (UTC): {item['created_at']}.\n\n"
+                          "This is a historical snapshot, not necessarily a production-ready build. "
+                          "Personal email addresses have been replaced with redacted@example.com.\n"
+                      )
+                      (out / f"notes-{version}.md").write_text(notes, encoding="utf-8")
+                      index.write(f"{version}|{filename}|{item['original_filename']}|{item['created_at']}\n")
+                      count += 1
+
+          print(f"Validated and staged {count} historical Python source versions.")
+          if count != 81:
+              raise SystemExit(f"Expected 81 historical versions, found {count}.")
           PY
-          tag="windows-v3.7.1"
-          repo="$GITHUB_REPOSITORY"
-          release_id=$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -n 1)
-          gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=true -f name="MobilCuzdan Windows Kasa 3.7.1" -f body="Windows cashier release 3.7.1. Includes the EXE and matching Python source, builder, icon and example configuration." >/dev/null
-          gh release upload "$tag" \
-            "$current#MobilCuzdan_Kasa_3.7.1.py" \
-            windows/MobilCuzdan_EXE_Olustur.bat \
-            windows/MobilCuzdan_Vektor_Kaynakli.ico \
-            windows/mobilcuzdan_config.example.json \
-            windows/README.md --clobber
-          echo "Prepared current Windows source draft $tag"
+
+          create_or_get_release() {
+            local tag="$1" title="$2" body="$3"
+            local releases release_id response
+            releases=$(gh api "repos/$repo/releases?per_page=100")
+            release_id=$(printf '%s' "$releases" | jq -r --arg tag "$tag" '[.[] | select(.tag_name == $tag)] | first | .id // empty')
+            if [ -z "$release_id" ]; then
+              response=$(gh api --method POST "repos/$repo/releases" \
+                -F draft=true -f tag_name="$tag" -f name="$title" -f body="$body")
+              release_id=$(printf '%s' "$response" | jq -r '.id')
+            else
+              gh api --method PATCH "repos/$repo/releases/$release_id" \
+                -F draft=true -f name="$title" -f body="$body" >/dev/null
+            fi
+            printf '%s' "$release_id"
+          }
+
+          upload_asset() {
+            local release_id="$1" file="$2" asset_name="$3"
+            local assets asset_id upload_url encoded_name
+            assets=$(gh api "repos/$repo/releases/$release_id/assets?per_page=100")
+            asset_id=$(printf '%s' "$assets" | jq -r --arg name "$asset_name" '[.[] | select(.name == $name)] | first | .id // empty')
+            if [ -n "$asset_id" ]; then
+              gh api --method DELETE "repos/$repo/releases/assets/$asset_id" >/dev/null
+            fi
+            upload_url=$(gh api "repos/$repo/releases/$release_id" --jq '.upload_url')
+            upload_url="\${upload_url%%\{*}"
+            encoded_name=$(jq -rn --arg name "$asset_name" '$name | @uri')
+            curl --fail --silent --show-error \
+              -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@$file" \
+              "$upload_url?name=$encoded_name" >/dev/null
+          }
+
+          while IFS='|' read -r version filename original created; do
+            [ -n "$version" ] || continue
+            tag="windows-v$version"
+            title="MobilCuzdan Windows Python $version"
+            body="Chronological historical Python source snapshot. Original file: $original. Original timestamp (UTC): $created. Personal email addresses were redacted in the archived copy."
+            release_id=$(create_or_get_release "$tag" "$title" "$body")
+            upload_asset "$release_id" "release-staging/python/$filename" "$filename"
+            echo "Prepared Python draft $tag"
+          done < release-staging/python/manifest.tsv
+
+          current="release-staging/python/MobilCuzdan_Windows_3.7.1.py"
+          python - <<'PY'
+          import ast
+          import re
+          from pathlib import Path
+
+          source = Path("windows/MobilCuzdan_Kasa_EXE_Hazir.txt").read_text(encoding="utf-8-sig")
+          source = re.sub(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", "redacted@example.com", source, flags=re.I)
+          ast.parse(source, filename="MobilCuzdan_Windows_3.7.1.py")
+          Path("release-staging/python/MobilCuzdan_Windows_3.7.1.py").write_text(source, encoding="utf-8")
+          PY
+          release_id=$(create_or_get_release \
+            "windows-v3.7.1" \
+            "MobilCuzdan Windows Python 3.7.1" \
+            "Current Windows cashier source 3.7.1. Personal email addresses were redacted in the archived Python copy.")
+          upload_asset "$release_id" "$current" "MobilCuzdan_Windows_3.7.1.py"
+          upload_asset "$release_id" "windows/MobilCuzdan_EXE_Olustur.bat" "MobilCuzdan_EXE_Olustur.bat"
+          upload_asset "$release_id" "windows/MobilCuzdan_Vektor_Kaynakli.ico" "MobilCuzdan_Vektor_Kaynakli.ico"
+          upload_asset "$release_id" "windows/mobilcuzdan_config.example.json" "mobilcuzdan_config.example.json"
+          upload_asset "$release_id" "windows/README.md" "README.md"
+          echo "Prepared current Windows source release windows-v3.7.1"
