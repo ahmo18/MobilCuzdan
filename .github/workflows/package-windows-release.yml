@@ -1,8 +1,8 @@
-name: Normalize All Release Assets
+name: Add README to Every Windows Release ZIP
 
 concurrency:
-  group: normalize-release-assets
-  cancel-in-progress: true
+  group: windows-release-readmes
+  cancel-in-progress: false
 
 on:
   push:
@@ -14,13 +14,10 @@ permissions:
   contents: write
 
 jobs:
-  normalize:
+  update-readmes:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Normalize every release
+      - name: Update README inside every Windows ZIP
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -28,74 +25,88 @@ jobs:
         run: |
           set -euo pipefail
 
-          releases="$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | .tag_name')"
+          releases="$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name | startswith("windows-")) | .tag_name')"
+
           while IFS= read -r tag; do
             [[ -z "$tag" ]] && continue
-            release_json="$(gh api "repos/$REPO/releases/tags/$tag")"
+            version="${tag#windows-v}"
             work="$(mktemp -d)"
+            package="$work/package"
+            mkdir -p "$package"
 
-            if [[ "$tag" == windows-* ]]; then
-              zip_path="$work/MobilCuzdan_Windows_${tag#windows-v}.zip"
+            zip_name="MobilCuzdan_Windows_${version}.zip"
+            gh release download "$tag" --repo "$REPO" --pattern "$zip_name" --dir "$work"
+            unzip -q "$work/$zip_name" -d "$package"
 
-              if [[ "$tag" == "windows-v3.7.1" ]]; then
-                package="$work/package"
-                mkdir -p "$package"
-                cp windows/README.md "$package/README.md"
-                cp windows/MobilCuzdan_EXE_Olustur.bat "$package/"
-                cp windows/MobilCuzdan_Vektor_Kaynakli.ico "$package/"
-                cp windows/MobilCuzdan_Kasa_EXE_Hazir.txt "$package/"
-                (cd "$package" && zip -q "$zip_path" README.md MobilCuzdan_EXE_Olustur.bat MobilCuzdan_Vektor_Kaynakli.ico MobilCuzdan_Kasa_EXE_Hazir.txt)
-              else
-                py_name="$(jq -r '[.assets[].name | select(endswith(".py"))][0] // empty' <<< "$release_json")"
-                existing_zip="$(jq -r '[.assets[].name | select(endswith(".zip"))][0] // empty' <<< "$release_json")"
+            cat > "$package/README.md" <<EOF
+          # Windows Kasa Uygulaması
 
-                if [[ -n "$py_name" ]]; then
-                  gh release download "$tag" --repo "$REPO" --pattern "$py_name" --dir "$work"
-                  zip -j -q "$zip_path" "$work/$py_name"
-                elif [[ -n "$existing_zip" ]]; then
-                  gh release download "$tag" --repo "$REPO" --pattern "$existing_zip" --dir "$work"
-                  cp "$work/$existing_zip" "$zip_path"
-                else
-                  echo "No Python source or ZIP found for $tag; refusing to delete its assets."
-                  exit 1
-                fi
-              fi
+          Python kaynak sürümü: **$version**. Bu, Windows kasa uygulamasının sürümüdür; Android APK sürümü 3.7 olarak kalır.
 
-              while IFS=$'\t' read -r asset_id asset_name; do
-                [[ -z "$asset_id" ]] && continue
-                gh api --method DELETE "repos/$REPO/releases/assets/$asset_id"
-              done < <(jq -r '.assets[] | [.id, .name] | @tsv' <<< "$release_json")
+          ## İlk kurulum
+          EOF
 
-              gh release upload "$tag" "$zip_path" --repo "$REPO"
+            if [[ -f "$package/MobilCuzdan_EXE_Olustur.bat" ]]; then
+              cat >> "$package/README.md" <<'EOF'
+          1. `MobilCuzdan_EXE_Olustur.bat` dosyasını çalıştırın.
+          2. Evet. Bu kadar. Kurulum bittiğinde 2 kez herhangi bir tuşa basmak, kurucuyu kapatmak için yeterli olacaktır.
+
+          BAT uzantılı kurucu için bilgisayarınızda hazır gelen Python gereklidir. Başarılı derlemeden sonra geçici `build` ve `.spec` kalıntılarını temizler.
+          EOF
             else
-              apk_count="$(jq '[.assets[].name | select(endswith(".apk"))] | length' <<< "$release_json")"
-              if [[ "$apk_count" -lt 1 ]]; then
-                echo "No APK asset found for $tag; refusing to delete its assets."
-                exit 1
-              fi
-
-              while IFS=$'\t' read -r asset_id asset_name; do
-                [[ -z "$asset_id" ]] && continue
-                if [[ "$asset_name" != *.apk ]]; then
-                  gh api --method DELETE "repos/$REPO/releases/assets/$asset_id"
-                fi
-              done < <(jq -r '.assets[] | [.id, .name] | @tsv' <<< "$release_json")
+              cat >> "$package/README.md" <<'EOF'
+          Bu ZIP, ilgili sürümün arşivlenmiş Python kaynak dosyalarını içerir. Bu eski sürüm paketinde EXE kurucusu bulunmayabilir. Kaynak dosyayı çalıştırmak için bilgisayarınızda uyumlu bir Python ortamı bulunmalıdır.
+          EOF
             fi
 
+            cat >> "$package/README.md" <<'EOF'
+
+          ## Dosyalar
+          Bu arşivde bulunan dosyalar:
+          EOF
+
+            while IFS= read -r file; do
+              [[ "$file" == "README.md" ]] && continue
+              printf -- '- `%s`\n' "$file" >> "$package/README.md"
+            done < <(cd "$package" && find . -type f -printf '%P\n' | sort)
+
+            cat >> "$package/README.md" <<EOF
+
+          ## Sürüm
+          Bu paketteki Windows Python kaynak sürümü **$version**'dır. Android APK sürümü 3.7'dir.
+          EOF
+
+            rebuilt="$work/$zip_name"
+            (cd "$package" && zip -q -r "$rebuilt" .)
+
+            # Replace only after the new archive has been created successfully.
+            asset_id="$(gh api "repos/$REPO/releases/tags/$tag" --jq ".assets[] | select(.name == \"$zip_name\") | .id")"
+            if [[ -z "$asset_id" ]]; then
+              echo "ZIP asset not found for $tag"
+              exit 1
+            fi
+            gh api --method DELETE "repos/$REPO/releases/assets/$asset_id"
+            gh release upload "$tag" "$rebuilt" --repo "$REPO"
+
             rm -rf "$work"
-            echo "Normalized $tag"
+            echo "README updated inside $tag"
           done <<< "$releases"
 
-      - name: Verify every release
+      - name: Verify all Windows ZIP files contain README.md
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          gh api --paginate "repos/$REPO/releases?per_page=100" > releases.json
-          jq -e 'all(.[]; if (.tag_name | startswith("windows-")) then ((.assets | length) == 1 and (.assets[0].name | endswith(".zip"))) else ((.assets | length) >= 1 and all(.assets[]; .name | endswith(".apk"))) end)' releases.json
-          latest_zip="$(gh release download windows-v3.7.1 --repo "$REPO" --pattern '*.zip' --dir "$RUNNER_TEMP/verify")"
-          unzip -Z1 "$RUNNER_TEMP/verify/"*.zip | sort > "$RUNNER_TEMP/zip-files.txt"
-          printf '%s\n' README.md MobilCuzdan_EXE_Olustur.bat MobilCuzdan_Kasa_EXE_Hazir.txt MobilCuzdan_Vektor_Kaynakli.ico | sort > "$RUNNER_TEMP/expected-files.txt"
-          diff -u "$RUNNER_TEMP/expected-files.txt" "$RUNNER_TEMP/zip-files.txt"
+          releases="$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name | startswith("windows-")) | .tag_name')"
+          while IFS= read -r tag; do
+            [[ -z "$tag" ]] && continue
+            version="${tag#windows-v}"
+            dir="$(mktemp -d)"
+            name="MobilCuzdan_Windows_${version}.zip"
+            gh release download "$tag" --repo "$REPO" --pattern "$name" --dir "$dir"
+            unzip -Z1 "$dir/$name" | grep -Fxq 'README.md'
+            rm -rf "$dir"
+          done <<< "$releases"
+          echo "Every Windows release ZIP contains README.md."
