@@ -87,31 +87,9 @@ FIREBASE_TIMEOUT = 10
 # Windows kasa kaynak sürümü. APK sürümünü değiştirmez.
 APP_VERSION = "3.7.1"
 
-def yerel_ayar_dosyasi_yolu():
-    if getattr(sys, "frozen", False):
-        ana_klasor = os.path.dirname(sys.executable)
-    else:
-        ana_klasor = os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(ana_klasor, "mobilcuzdan_config.json")
-
-
-def yerel_ayarlari_yukle():
-    try:
-        with open(yerel_ayar_dosyasi_yolu(), "r", encoding="utf-8") as dosya:
-            ayarlar = json.load(dosya)
-        return ayarlar if isinstance(ayarlar, dict) else {}
-    except FileNotFoundError:
-        print("mobilcuzdan_config.json bulunamadı. Yerel kasa/yönetici e-postalarını yapılandırın.")
-        return {}
-    except Exception as hata:
-        print("Yerel yapılandırma okunamadı:", hata)
-        return {}
-
-
-YEREL_AYARLAR = yerel_ayarlari_yukle()
-KASA_EMAIL = str(YEREL_AYARLAR.get("kasa_email", "")).strip()
-BAS_YONETICI_EMAIL = str(YEREL_AYARLAR.get("bas_yonetici_email", "")).strip()
-
+# Kasa hesabı varsayılan e-posta adresi.
+KASA_EMAIL = "milmetal.sm3@gmail.com"
+BAS_YONETICI_EMAIL = ""
 
 def firestore_string(deger):
     return {"stringValue": str(deger)}
