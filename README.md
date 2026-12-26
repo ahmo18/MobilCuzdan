@@ -40,3 +40,8 @@ The Firestore rules and migration script are reference materials, not automatica
 Never commit service-account JSON, private keys, access tokens, passwords, or real local config. Firebase client configuration is not equivalent to a service-account credential, but Firestore Security Rules and backend authorization must still enforce access control.
 
 This project is a software demonstration. Do not use it to process real money or sensitive production data without separate security review, production hardening and appropriate operational controls.
+
+
+## Releases
+
+All verified historical Android APK builds and Windows cashier Python source versions are being organized as GitHub Release drafts. Review and publish them from the [Releases page](https://github.com/ahmo18/MobilCuzdan/releases).
