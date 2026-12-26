@@ -1,0 +1,89 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function myRole() {
+      return signedIn()
+        ? get(/databases/$(database)/documents/kasa_yetkileri/$(request.auth.uid)).data.rol
+        : '';
+    }
+
+    function isCashier() {
+      return signedIn() && myRole() in ['kullanici', 'yonetici', 'bas_yonetici'];
+    }
+
+    function isManager() {
+      return signedIn() && myRole() in ['yonetici', 'bas_yonetici'];
+    }
+
+    function isTopManager() {
+      return signedIn() && myRole() == 'bas_yonetici';
+    }
+
+    // Kullanici kendi Auth kaydini okuyabilir. Rol ve kimlik alanlarini
+    // istemciden degistiremez; bu alanlar Admin SDK ile yonetilir.
+    match /kullanicilar/{authUid} {
+      allow read: if signedIn() &&
+        (request.auth.uid == authUid || isManager());
+      allow create, update, delete: if false;
+    }
+
+    // Oturum acmis kasa personeli kartlari gorebilir.
+    // Bakiye degisimi yalnizca yetkili kasa hesabindan ve bakiye alaninda olur.
+    match /kartlar/{rfidUid} {
+      allow read: if isCashier();
+      allow create: if isCashier()
+        && request.resource.data.keys().hasAll(['bakiye', 'aktif'])
+        && ((request.resource.data.keys().hasAny(['rfid']) && request.resource.data.rfid == rfidUid)
+          || (request.resource.data.keys().hasAny(['uid']) && request.resource.data.uid == rfidUid));
+      allow update: if isCashier()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['bakiye', 'auth', 'authUid'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['auth', 'authUid'])
+          || request.resource.data.get('auth', request.resource.data.get('authUid', '')) == request.auth.uid);
+      allow delete: if isManager();
+    }
+
+    // Kasa kusurat bakiyesi, kasa yetkisi olan oturum tarafindan guncellenebilir.
+    match /kasalar/{kasaId} {
+      allow read: if isCashier();
+      allow create: if isCashier();
+      allow update: if isCashier()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['kasaKusuratBakiye']);
+      allow delete: if isManager();
+    }
+
+    // Islem kayitlari kasa tarafindan eklenebilir; sonradan degistirilemez.
+    match /islemler/{islemId} {
+      allow read: if isCashier();
+      allow create: if isCashier();
+      allow update, delete: if false;
+    }
+
+    // Her kullanici yalnizca kendi rol belgesini okuyabilir.
+    // Rol atama/silme sadece Firebase Admin SDK gibi guvenilir sunucu tarafindan yapilir.
+    match /kasa_yetkileri/{authUid} {
+      allow read: if signedIn() &&
+        (request.auth.uid == authUid || isTopManager());
+      allow create, update, delete: if false;
+    }
+
+    match /yonetici_istekleri/{istekId} {
+      allow read: if isManager() ||
+        (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if isTopManager();
+    }
+
+    // Diger koleksiyonlar varsayilan olarak kapali.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
