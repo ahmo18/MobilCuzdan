@@ -1,7 +1,7 @@
-name: Package Windows EXE Builder Release
+name: Normalize All Release Assets
 
 concurrency:
-  group: windows-release-package
+  group: normalize-release-assets
   cancel-in-progress: true
 
 on:
@@ -14,49 +14,88 @@ permissions:
   contents: write
 
 jobs:
-  package-and-upload:
-    runs-on: windows-latest
+  normalize:
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare package
-        shell: pwsh
-        run: |
-          $package = Join-Path $env:RUNNER_TEMP "MobilCuzdan_Windows_3.7.1"
-          New-Item -ItemType Directory -Path $package -Force | Out-Null
-
-          $files = @(
-            "windows/MobilCuzdan_EXE_Olustur.bat",
-            "windows/MobilCuzdan_Kasa_EXE_Hazir.txt",
-            "windows/MobilCuzdan_Vektor_Kaynakli.ico",
-          )
-
-          foreach ($file in $files) {
-            if (-not (Test-Path $file)) {
-              throw "Required file missing: $file"
-            }
-            Copy-Item $file -Destination $package
-          }
-
-          Copy-Item "windows/README.md" -Destination (Join-Path $package "README.md")
-
-          $zip = Join-Path $env:RUNNER_TEMP "MobilCuzdan_Windows_3.7.1.zip"
-          Compress-Archive -Path (Join-Path $package "*") -DestinationPath $zip -Force
-          "PACKAGE_ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append
-
-      - name: Remove all existing release assets
+      - name: Normalize every release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: pwsh
+          REPO: ${{ github.repository }}
+        shell: bash
         run: |
-          $assets = gh release view windows-v3.7.1 --repo ${{ github.repository }} --json assets --jq '.assets[].name'
-          foreach ($asset in $assets) {
-            gh release delete-asset windows-v3.7.1 $asset --repo ${{ github.repository }} --yes
-            if ($LASTEXITCODE -ne 0) { throw "Could not delete release asset: $asset" }
-          }
+          set -euo pipefail
 
-      - name: Upload ZIP to Windows release
+          releases="$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | .tag_name')"
+          while IFS= read -r tag; do
+            [[ -z "$tag" ]] && continue
+            release_json="$(gh api "repos/$REPO/releases/tags/$tag")"
+            work="$(mktemp -d)"
+
+            if [[ "$tag" == windows-* ]]; then
+              zip_path="$work/MobilCuzdan_Windows_${tag#windows-v}.zip"
+
+              if [[ "$tag" == "windows-v3.7.1" ]]; then
+                package="$work/package"
+                mkdir -p "$package"
+                cp windows/README.md "$package/README.md"
+                cp windows/MobilCuzdan_EXE_Olustur.bat "$package/"
+                cp windows/MobilCuzdan_Vektor_Kaynakli.ico "$package/"
+                cp windows/MobilCuzdan_Kasa_EXE_Hazir.txt "$package/"
+                (cd "$package" && zip -q "$zip_path" README.md MobilCuzdan_EXE_Olustur.bat MobilCuzdan_Vektor_Kaynakli.ico MobilCuzdan_Kasa_EXE_Hazir.txt)
+              else
+                py_name="$(jq -r '[.assets[].name | select(endswith(".py"))][0] // empty' <<< "$release_json")"
+                existing_zip="$(jq -r '[.assets[].name | select(endswith(".zip"))][0] // empty' <<< "$release_json")"
+
+                if [[ -n "$py_name" ]]; then
+                  gh release download "$tag" --repo "$REPO" --pattern "$py_name" --dir "$work"
+                  zip -j -q "$zip_path" "$work/$py_name"
+                elif [[ -n "$existing_zip" ]]; then
+                  gh release download "$tag" --repo "$REPO" --pattern "$existing_zip" --dir "$work"
+                  cp "$work/$existing_zip" "$zip_path"
+                else
+                  echo "No Python source or ZIP found for $tag; refusing to delete its assets."
+                  exit 1
+                fi
+              fi
+
+              while IFS=$'\t' read -r asset_id asset_name; do
+                [[ -z "$asset_id" ]] && continue
+                gh api --method DELETE "repos/$REPO/releases/assets/$asset_id"
+              done < <(jq -r '.assets[] | [.id, .name] | @tsv' <<< "$release_json")
+
+              gh release upload "$tag" "$zip_path" --repo "$REPO"
+            else
+              apk_count="$(jq '[.assets[].name | select(endswith(".apk"))] | length' <<< "$release_json")"
+              if [[ "$apk_count" -lt 1 ]]; then
+                echo "No APK asset found for $tag; refusing to delete its assets."
+                exit 1
+              fi
+
+              while IFS=$'\t' read -r asset_id asset_name; do
+                [[ -z "$asset_id" ]] && continue
+                if [[ "$asset_name" != *.apk ]]; then
+                  gh api --method DELETE "repos/$REPO/releases/assets/$asset_id"
+                fi
+              done < <(jq -r '.assets[] | [.id, .name] | @tsv' <<< "$release_json")
+            fi
+
+            rm -rf "$work"
+            echo "Normalized $tag"
+          done <<< "$releases"
+
+      - name: Verify every release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload windows-v3.7.1 "$env:PACKAGE_ZIP" --repo ${{ github.repository }} --clobber
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/releases?per_page=100" > releases.json
+          jq -e 'all(.[]; if (.tag_name | startswith("windows-")) then ((.assets | length) == 1 and (.assets[0].name | endswith(".zip"))) else ((.assets | length) >= 1 and all(.assets[]; .name | endswith(".apk"))) end)' releases.json
+          latest_zip="$(gh release download windows-v3.7.1 --repo "$REPO" --pattern '*.zip' --dir "$RUNNER_TEMP/verify")"
+          unzip -Z1 "$RUNNER_TEMP/verify/"*.zip | sort > "$RUNNER_TEMP/zip-files.txt"
+          printf '%s\n' README.md MobilCuzdan_EXE_Olustur.bat MobilCuzdan_Kasa_EXE_Hazir.txt MobilCuzdan_Vektor_Kaynakli.ico | sort > "$RUNNER_TEMP/expected-files.txt"
+          diff -u "$RUNNER_TEMP/expected-files.txt" "$RUNNER_TEMP/zip-files.txt"
