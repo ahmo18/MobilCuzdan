@@ -1,0 +1,60 @@
+name: Reorder releases by version
+
+on:
+  push:
+    paths:
+      - ".github/workflows/reorder-releases.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mobilcuzdan-release-reorder
+  cancel-in-progress: false
+
+jobs:
+  reorder:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Republish releases in semantic version order
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          releases="$(gh api --paginate repos/ahmo18/MobilCuzdan/releases?per_page=100)"
+          count="$(jq 'length' <<< "$releases")"
+          if [ "$count" -ne 96 ]; then
+            echo "Expected 96 releases, found $count. Stopping without changes."
+            exit 1
+          fi
+
+          drafts="$(jq '[.[] | select(.draft == true)] | length' <<< "$releases")"
+          if [ "$drafts" -ne 0 ]; then
+            echo "Found $drafts draft releases. Stopping without changes."
+            exit 1
+          fi
+
+          echo "Republishing $count releases in ascending numeric version order."
+          while IFS=$'\t' read -r id tag; do
+            echo "Reordering $tag (release $id)"
+            gh api --method PATCH "repos/ahmo18/MobilCuzdan/releases/$id" -F draft=true >/dev/null
+            gh api --method PATCH "repos/ahmo18/MobilCuzdan/releases/$id" -F draft=false >/dev/null
+            sleep 1
+          done < <(
+            jq -r '
+              sort_by([
+                (.tag_name | sub("^windows-v"; "") | sub("^v"; "") | split(".") | map(tonumber)),
+                (if (.tag_name | startswith("windows-")) then 1 else 0 end)
+              ])[]
+              | [.id, .tag_name] | @tsv
+            ' <<< "$releases"
+          )
+
+          final_count="$(gh api --paginate repos/ahmo18/MobilCuzdan/releases?per_page=100 | jq 'length')"
+          if [ "$final_count" -ne 96 ]; then
+            echo "Verification failed: expected 96 releases, found $final_count."
+            exit 1
+          fi
+          echo "Successfully republished all $final_count releases."
