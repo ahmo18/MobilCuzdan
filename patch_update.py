@@ -1572,8 +1572,8 @@ if default_config:
     if "FIREBASE_PROJECT_ID" not in g:
         g = g[:insert_at] + fields + g[insert_at:]
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 38', g)
-g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.7"', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 39', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.8"', g)
 gradle.write_text(g, encoding="utf-8")
 if 'com.journeyapps:zxing-android-embedded' not in g:
     g = g.replace('dependencies {', 'dependencies {\n    implementation("com.journeyapps:zxing-android-embedded:4.3.0")', 1)
@@ -1589,3 +1589,66 @@ print("Mobil Cüzdan 3.6 sürümü yazıldı.")
 # Explicit standalone dependency block: the original Gradle file may not contain a standard dependencies block.
 with gradle.open("a", encoding="utf-8") as f:
     f.write("\n\ndependencies {\n    implementation(\"com.google.android.gms:play-services-code-scanner:16.1.0\")\n}\n")
+
+
+# ---------------- 3.8 UI PATCH ----------------
+from pathlib import Path as _Path
+_main_file = _Path("app/src/main/java/com/ahmo18/mobilcuzdan/MainActivity.kt")
+if _main_file.exists():
+    _k = _main_file.read_text(encoding="utf-8")
+    if "private lateinit var screenContainer: LinearLayout" not in _k:
+        _k = _k.replace(
+            "private lateinit var root: LinearLayout",
+            "private lateinit var root: LinearLayout\n    private lateinit var screenContainer: LinearLayout",
+            1
+        )
+    if "private val sessionGreeting" not in _k:
+        _k = _k.replace(
+            "private lateinit var root: LinearLayout",
+            "private lateinit var root: LinearLayout\n    private val sessionGreeting = listOf(\"Merhaba 👋\", \"Tekrar hoş geldin 👋\", \"Cüzdanın seni bekliyor ✨\", \"Yeniden hoş geldin!\").random()",
+            1
+        )
+    _old_screen = '''        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = ScrollView.OVER_SCROLL_NEVER
+            // Donanım hızlandırması açık kalsın; yazılımsal çizim kaydırmayı yavaşlatıyordu.
+            background = ParticleGradientDrawable()
+            addView(root)
+        })'''
+    _new_screen = '''        val scrollArea = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = ScrollView.OVER_SCROLL_NEVER
+            background = ParticleGradientDrawable()
+            addView(root)
+        }
+        screenContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(8,22,72))
+        }
+        screenContainer.addView(scrollArea, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(screenContainer)
+        if (!idToken.isNullOrBlank()) bottomNav()'''
+    if _old_screen in _k:
+        _k = _k.replace(_old_screen, _new_screen, 1)
+    else:
+        raise SystemExit("3.8 patch: baseScreen yapısı beklenen biçimde bulunamadı.")
+    _k = _k.replace('baseScreen("Merhaba 👋")', 'baseScreen(sessionGreeting)')
+    _k = _k.replace(
+        'text = title; textSize = 25f; setTextColor(Color.rgb(31,43,48))',
+        'text = title; textSize = 25f; setTextColor(if (title == sessionGreeting) Color.WHITE else Color.rgb(31,43,48))'
+    )
+    _k = _k.replace(
+        'text=if(balanceHidden) "•••••• ₺" else String.format("%.2f ₺",currentBalance); textSize=31f; typeface=Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)',
+        'text=if(balanceHidden) "•••••• ₺" else String.format("%.2f ₺",currentBalance); textSize=31f; typeface=Typeface.DEFAULT_BOLD; setTextColor(Color.BLACK)'
+    )
+    _k = _k.replace(
+        'root.addView(bar,LinearLayout.LayoutParams(-1,-2).apply { topMargin=18; bottomMargin=8 })',
+        'screenContainer.addView(bar,LinearLayout.LayoutParams(-1,-2).apply { topMargin=6; bottomMargin=8; leftMargin=20; rightMargin=20 })'
+    )
+    _k = re.sub(r'(?m)^\s*bottomNav\(\)\s*$', '', _k)
+    _k = re.sub(
+        r'(?m)^\s*button\("←\s*(?:Ana sayfaya dön|Cüzdana dön|Yönetim paneline dön)"\)\s*\{[^\n]*\}\s*\n?',
+        '',
+        _k
+    )
+    _main_file.write_text(_k, encoding="utf-8")
