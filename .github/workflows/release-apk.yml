@@ -48,14 +48,16 @@ jobs:
       - name: Prepare release APK
         run: |
           mkdir -p release
-          cp app/build/outputs/apk/debug/app-debug.apk release/MobilCuzdan-v3.8.apk
-          test -s release/MobilCuzdan-v3.7.apk
+          APK_PATH="$(find app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          test -n "$APK_PATH"
+          cp "$APK_PATH" release/MobilCuzdan-v3.8.apk
+          test -s release/MobilCuzdan-v3.8.apk
 
       - name: Upload temporary build artifact
         uses: actions/upload-artifact@v4
         with:
           name: MobilCuzdan-v3.8-Release
-          path: release/MobilCuzdan-v3.7.apk
+          path: release/MobilCuzdan-v3.8.apk
           if-no-files-found: error
 
       - name: Create or update permanent GitHub Release
@@ -64,9 +66,9 @@ jobs:
         run: |
           TAG="v3.8"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release/MobilCuzdan-v3.7.apk --clobber
+            gh release upload "$TAG" release/MobilCuzdan-v3.8.apk --clobber
           else
-            gh release create "$TAG" release/MobilCuzdan-v3.7.apk \
+            gh release create "$TAG" release/MobilCuzdan-v3.8.apk \
               --title "MobilCuzdan 3.8" \
               --notes-file RELEASE_NOTES_3.8.md \
               --target "$GITHUB_SHA"
