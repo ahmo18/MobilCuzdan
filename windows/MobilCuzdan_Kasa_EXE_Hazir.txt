@@ -149,7 +149,7 @@ FIREBASE_PROJECT_ID = "pos-sistemi-8c7be"
 FIREBASE_TIMEOUT = 10
 
 # Windows kasa kaynak sürümü. APK sürümünü değiştirmez.
-APP_VERSION = "3.8.1"  # Windows release 3.8.1
+APP_VERSION = "3.8.1"  # Windows release 3.8.1 build trigger
 
 # Kasa hesabı varsayılan e-posta adresi.
 KASA_EMAIL = "milmetal.sm3@gmail.com"
