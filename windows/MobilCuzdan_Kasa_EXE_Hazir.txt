@@ -1,6 +1,6 @@
 # ---------------- BAŞLANGIÇ PENCERESİ ----------------
 import tkinter as tk
-from tkinter import ttk, messagebox, simpledialog
+from tkinter import ttk, messagebox, simpledialog, scrolledtext
 
 pencere = tk.Tk()
 pencere.title("Kasa sistemi hazırlanıyor")
@@ -38,7 +38,9 @@ os.environ["SSL_CERT_FILE"] = certifi.where()
 os.environ["REQUESTS_CA_BUNDLE"] = certifi.where()
 
 from decimal import Decimal, ROUND_CEILING
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+import traceback
+from urllib.parse import urlsplit
 import serial
 from serial.tools import list_ports
 import threading
@@ -53,6 +55,63 @@ from urllib.parse import quote
 from io import BytesIO
 from PIL import Image, ImageTk
 import qrcode
+
+
+def hata_detay_penceresi(ebeveyn, baslik, islem, hata, ek_bilgi=""):
+    """Hatanın açıklamasını ve teknik ayrıntılarını kopyalanabilir pencerede gösterir."""
+    try:
+        teknik = traceback.format_exc()
+        if not teknik or teknik.strip() == "NoneType: None":
+            teknik = "Traceback bulunamadı."
+        ayrinti = (
+            f"İŞLEM: {islem}\n"
+            f"HATA TÜRÜ: {type(hata).__name__}\n"
+            f"HATA MESAJI: {hata}\n"
+        )
+        if ek_bilgi:
+            ayrinti += f"\nEK BİLGİ:\n{ek_bilgi}\n"
+        ayrinti += f"\nTEKNİK AYRINTI / TRACEBACK:\n{teknik}"
+        # Kimlik doğrulama anahtarlarını ve Bearer tokenlarını hata dökümüne koyma.
+        if 'FIREBASE_API_KEY' in globals():
+            ayrinti = ayrinti.replace(FIREBASE_API_KEY, "[GİZLİ API ANAHTARI]")
+        import re
+        ayrinti = re.sub(r"Bearer\s+[A-Za-z0-9._-]+", "Bearer [GİZLİ TOKEN]", ayrinti)
+
+        pencere_hata = tk.Toplevel(ebeveyn if ebeveyn and ebeveyn.winfo_exists() else pencere)
+        pencere_hata.title(baslik)
+        pencere_hata.geometry("760x500")
+        pencere_hata.minsize(560, 360)
+        pencere_hata.configure(bg="#172337")
+        pencere_hata.transient(ebeveyn if ebeveyn and ebeveyn.winfo_exists() else pencere)
+        tk.Label(
+            pencere_hata, text="İŞLEM TAMAMLANAMADI", bg="#172337", fg="#ff7777",
+            font=("Segoe UI", 13, "bold")
+        ).pack(anchor="w", padx=14, pady=(12, 4))
+        tk.Label(
+            pencere_hata, text=islem, bg="#172337", fg="#d7e5fa",
+            font=("Segoe UI", 10)
+        ).pack(anchor="w", padx=14, pady=(0, 8))
+        alan = scrolledtext.ScrolledText(
+            pencere_hata, wrap="word", font=("Consolas", 9),
+            bg="#0e1726", fg="#e8eef8", insertbackground="white"
+        )
+        alan.pack(fill="both", expand=True, padx=14, pady=5)
+        alan.insert("1.0", ayrinti)
+        alan.configure(state="disabled")
+        alt = tk.Frame(pencere_hata, bg="#172337")
+        alt.pack(fill="x", padx=14, pady=10)
+        def kopyala():
+            pencere_hata.clipboard_clear()
+            pencere_hata.clipboard_append(ayrinti)
+            messagebox.showinfo("Kopyalandı", "Hata ayrıntıları panoya kopyalandı.", parent=pencere_hata)
+        tk.Button(alt, text="HATA AYRINTILARINI KOPYALA", command=kopyala,
+                  bg="#245b86", fg="white", relief="flat", padx=12, pady=7).pack(side="left")
+        tk.Button(alt, text="KAPAT", command=pencere_hata.destroy,
+                  bg="#34445c", fg="white", relief="flat", padx=18, pady=7).pack(side="right")
+        pencere_hata.grab_set()
+    except Exception as pencere_hatasi:
+        messagebox.showerror(baslik, f"{islem}\n\n{hata}\n\nHata penceresi açılamadı: {pencere_hatasi}")
+
 
 # Uygulama simgesi tek bir harici ICO dosyasından alınır.
 # PyInstaller --add-data ile dosyayı EXE içine ekler; normal PY çalıştırmada
@@ -94,7 +153,8 @@ APP_VERSION = "3.7.1"
 
 # Kasa hesabı varsayılan e-posta adresi.
 KASA_EMAIL = "milmetal.sm3@gmail.com"
-BAS_YONETICI_EMAIL = ""
+KASA_AUTH_UID = "w2gNhkZbhFUb4dht3wy6PCnvNLu2"
+BAS_YONETICI_EMAIL = "ceylanahmetseyit@gmail.com"
 
 def firestore_string(deger):
     return {"stringValue": str(deger)}
@@ -240,8 +300,12 @@ class FirebaseBaglanti:
             for ad, fiyat, adet in sepet
         ]
         islem_id = secrets.token_hex(20)
-        son_kullanma = datetime.utcnow().timestamp() + 180
-        son_kullanma_iso = datetime.utcfromtimestamp(son_kullanma).isoformat(timespec="milliseconds") + "Z"
+        # datetime.utcnow().timestamp() Windows'un yerel saat dilimini kullanarak
+        # yanlış epoch üretebilir. UTC saatini timezone-aware tutuyoruz.
+        simdi_utc = datetime.now(timezone.utc)
+        bitis_utc = simdi_utc + timedelta(seconds=180)
+        son_kullanma = bitis_utc.timestamp()
+        son_kullanma_iso = bitis_utc.isoformat(timespec="milliseconds").replace("+00:00", "Z")
         alanlar = {
             "islemId": firestore_string(islem_id),
             "kasaId": firestore_string(kasa_id),
@@ -254,7 +318,7 @@ class FirebaseBaglanti:
             "farkHedefi": firestore_string("kasa" if fark_hedefi == "kasa" else "kart"),
             "durum": firestore_string("bekliyor"),
             "uid": {"nullValue": None},
-            "olusturulma": {"timestampValue": datetime.utcnow().isoformat(timespec="milliseconds") + "Z"},
+            "olusturulma": {"timestampValue": simdi_utc.isoformat(timespec="milliseconds").replace("+00:00", "Z")},
             "sonKullanma": {"timestampValue": son_kullanma_iso}
         }
         koleksiyon = (
@@ -320,7 +384,14 @@ class FirebaseBaglanti:
                 hata = cevap.json().get("error", {}).get("message", cevap.text)
             except Exception:
                 hata = cevap.text
-            raise RuntimeError("Firestore hatası: " + str(hata))
+            yol = urlsplit(url).path
+            raise RuntimeError(
+                "Firestore isteği başarısız oldu.\n"
+                f"HTTP: {cevap.status_code}\n"
+                f"Yöntem: {yontem.upper()}\n"
+                f"Adres yolu: {yol}\n"
+                f"Sunucu yanıtı: {hata}"
+            )
         if cevap.text.strip():
             return cevap.json()
         return {}
@@ -335,26 +406,41 @@ class FirebaseBaglanti:
         )
 
     def kullanici_rolu(self, auth_uid, email=""):
-        """Yetkiyi e-postadan değil Firebase Auth UID belgesinden okur."""
+        """Sistemde yalnızca bas_yonetici, yonetici ve kullanici rolleri bulunur."""
         email = (email or "").strip().lower()
-        if email == KASA_EMAIL:
-            return "kasa"
+
+        # Sabit hesaplar Firestore rol belgesinden bağımsız tanınır.
         if email == BAS_YONETICI_EMAIL:
             return "bas_yonetici"
+        if email == KASA_EMAIL or auth_uid == KASA_AUTH_UID:
+            return "yonetici"
+
         if not auth_uid:
-            return "goruntuleyici"
+            return "kullanici"
+
         try:
             belge = self.istek("GET", self.rol_belgesi_url(auth_uid))
             alanlar = belge.get("fields", {})
-            aktif = firestore_deger_coz(alanlar.get("aktif", {"booleanValue": True}))
+            aktif = firestore_deger_coz(
+                alanlar.get("aktif", {"booleanValue": True})
+            )
+            rol = firestore_deger_coz(alanlar.get("rol", {}))
+
             if aktif is False:
-                return "goruntuleyici"
-            return firestore_deger_coz(alanlar.get("rol", {})) or "kullanici"
+                return "kullanici"
+
+            # Firestore'daki eski 'kasa' veya 'bas_yonetici' değerleri
+            # ayrı yetki seviyesi oluşturmaz. Ek yöneticiyi yalnızca
+            # baş yöneticinin verdiği 'yonetici' rolü yükseltir.
+            if rol == "yonetici":
+                return "yonetici"
+            return "kullanici"
+
         except Exception as hata:
             if "404" in str(hata) or "NOT_FOUND" in str(hata):
                 return "kullanici"
-            # Yetki okunamazsa işlem yetkisi verme.
-            return "goruntuleyici"
+            # Yetki belgesi okunamazsa güvenli varsayılan: normal kullanıcı.
+            return "kullanici"
 
     def yonetici_istegi_url(self, auth_uid):
         return (
@@ -486,6 +572,9 @@ class FirebaseBaglanti:
             email = firestore_deger_coz(alanlar.get("email", {}))
             if rol == "yonetici" and email:
                 liste.append(email)
+        # Milmetal sabit yönetici hesabıdır; rol belgesinde eski "kasa"
+        # değeri bulunsa bile yeni sistemde "yonetici" kabul edilir.
+        liste.append(KASA_EMAIL)
         return sorted(set(liste))
 
     def yonetici_ekle(self, email, auth_uid=None):
@@ -555,26 +644,67 @@ class FirebaseBaglanti:
             f"https://firestore.googleapis.com/v1/projects/{self.project_id}"
             "/databases/(default)/documents:runQuery"
         )
-        for alan_adi in ("rfid", "uid"):
-            sorgu = {
-                "structuredQuery": {
-                    "from": [{"collectionId": "kartlar"}],
-                    "where": {
-                        "fieldFilter": {
-                            "field": {"fieldPath": alan_adi},
-                            "op": "EQUAL",
-                            "value": firestore_string(uid)
+
+        # Normal kullanıcılar kart koleksiyonunu tarayamaz. Yalnızca kendi
+        # Auth UID'lerine bağlı kartı sorgulayabilecekleri filtre kullanılır.
+        rol = getattr(self, "rol", None)
+        if rol == "kullanici":
+            for auth_alan in ("auth",):
+                for kart_alan in ("rfid", "uid"):
+                    sorgu = {
+                        "structuredQuery": {
+                            "from": [{"collectionId": "kartlar"}],
+                            "where": {
+                                "compositeFilter": {
+                                    "op": "AND",
+                                    "filters": [
+                                        {
+                                            "fieldFilter": {
+                                                "field": {"fieldPath": auth_alan},
+                                                "op": "EQUAL",
+                                                "value": firestore_string(self.kullanici_uid)
+                                            }
+                                        },
+                                        {
+                                            "fieldFilter": {
+                                                "field": {"fieldPath": kart_alan},
+                                                "op": "EQUAL",
+                                                "value": firestore_string(uid)
+                                            }
+                                        }
+                                    ]
+                                }
+                            },
+                            "limit": 1
                         }
-                    },
-                    "limit": 1
+                    }
+                    sonuc = self.istek("POST", url, json=sorgu)
+                    for satir in sonuc if isinstance(sonuc, list) else []:
+                        belge = satir.get("document")
+                        if belge:
+                            self.kart_belgeleri[uid] = belge["name"]
+                            return belge
+        else:
+            for alan_adi in ("rfid", "uid"):
+                sorgu = {
+                    "structuredQuery": {
+                        "from": [{"collectionId": "kartlar"}],
+                        "where": {
+                            "fieldFilter": {
+                                "field": {"fieldPath": alan_adi},
+                                "op": "EQUAL",
+                                "value": firestore_string(uid)
+                            }
+                        },
+                        "limit": 1
+                    }
                 }
-            }
-            sonuc = self.istek("POST", url, json=sorgu)
-            for satir in sonuc if isinstance(sonuc, list) else []:
-                belge = satir.get("document")
-                if belge:
-                    self.kart_belgeleri[uid] = belge["name"]
-                    return belge
+                sonuc = self.istek("POST", url, json=sorgu)
+                for satir in sonuc if isinstance(sonuc, list) else []:
+                    belge = satir.get("document")
+                    if belge:
+                        self.kart_belgeleri[uid] = belge["name"]
+                        return belge
         # Geçişte doküman kimliği zaten RFID olan eski kartları da bul.
         try:
             belge_url = (
@@ -654,9 +784,11 @@ class FirebaseBaglanti:
         yeni = self.istek("POST", koleksiyon, params={"documentId": uid}, json={"fields": alanlar})
         self.kart_belgeleri[uid] = yeni["name"]
 
-    def kart_getir(self, uid, yerel_bakiye="0.00"):
+    def kart_getir(self, uid, yerel_bakiye="0.00", olustur=True):
         belge = self.kart_belgesi_bul(uid)
         if belge is None:
+            if not olustur:
+                raise RuntimeError("Bu RFID kartı hesabınıza bağlı değil veya bulunamadı.")
             belge_yolu = (
                 f"projects/{self.project_id}/databases/(default)/documents/kartlar/{uid}"
             )
@@ -671,6 +803,12 @@ class FirebaseBaglanti:
             self.kart_belgeleri[uid] = yeni["name"]
             return float(yerel_bakiye)
         alanlar = belge.get("fields", {})
+        if not olustur:
+            kart_sahibi = firestore_deger_coz(
+                alanlar.get("auth", alanlar.get("authUid", {}))
+            )
+            if kart_sahibi != self.kullanici_uid:
+                raise RuntimeError("Bu RFID kartı hesabınıza bağlı değil.")
         aktif = alanlar.get("aktif", {}).get("booleanValue", True)
         if not aktif:
             raise RuntimeError("Bu kart Firebase üzerinde pasif olarak işaretlenmiş.")
@@ -730,10 +868,13 @@ class FirebaseBaglanti:
         self, uid, tur, miktar, aciklama, degisim,
         kasa_aktarimi=Decimal("0.00"), kasa_id=None
     ):
-        """Kart ve varsa kasa küsurat bakiyesini tek Firestore transaction'ında günceller."""
+        """Bakiye ve işlem kayıtlarını tek atomik commit ile günceller.
+
+        beginTransaction bazı Firebase projelerinde 403 döndürdüğü için
+        transaction başlatmak yerine updateTime önkoşullu atomik commit kullanılır.
+        """
         belge = self.kart_belgesi_bul(uid)
         if belge is None:
-            # Kart ilk kez görülüyorsa önce sıfır bakiyeyle oluşturulur.
             self.kart_getir(uid, "0.00")
             belge_yolu = self.kart_belgeleri[uid]
         else:
@@ -747,6 +888,7 @@ class FirebaseBaglanti:
         degisim = Decimal(str(degisim)).quantize(Decimal("0.01"))
         miktar = Decimal(str(miktar)).quantize(Decimal("0.01"))
         kasa_aktarimi = Decimal(str(kasa_aktarimi)).quantize(Decimal("0.01"))
+
         kasa_belge_yolu = None
         kasa_belge_url = None
         if kasa_aktarimi > 0:
@@ -756,18 +898,12 @@ class FirebaseBaglanti:
             kasa_belge_url = "https://firestore.googleapis.com/v1/" + kasa_belge_yolu
 
         for deneme in range(5):
-            # Transaction başlat.
-            baslat = self.istek(
-                "POST", koleksiyon_url + ":beginTransaction",
-                json={"options": {"readWrite": {}}}
-            )
-            transaction = baslat["transaction"]
-
-            # Kart belgesini transaction kapsamı içinde oku.
-            oku = self.istek(
-                "GET", belge_url,
-                params={"transaction": transaction}
-            )
+            # Kartı normal GET ile oku. updateTime, aynı anda başka ödeme
+            # yapılırsa eski bakiyenin üzerine yazılmasını önler.
+            oku = self.istek("GET", belge_url)
+            kart_update_time = oku.get("updateTime")
+            if not kart_update_time:
+                raise RuntimeError("Firestore kart belgesinin updateTime bilgisini döndürmedi.")
             alanlar = oku.get("fields", {})
             if alanlar.get("aktif", {}).get("booleanValue", True) is False:
                 raise RuntimeError("Bu kart Firebase üzerinde pasif.")
@@ -778,13 +914,37 @@ class FirebaseBaglanti:
                 ) or 0
             )).quantize(Decimal("0.01"))
             yeni = (eski + degisim).quantize(Decimal("0.01"))
+
+            kart_sahibi_uid = firestore_deger_coz(
+                alanlar.get("auth", alanlar.get("authUid", {}))
+            )
+            kullanici_belge_yolu = None
+            kullanici_update_time = None
+            if kart_sahibi_uid:
+                kullanici_belge_yolu = (
+                    f"projects/{self.project_id}/databases/(default)/documents/"
+                    f"kullanicilar/{quote(str(kart_sahibi_uid), safe='')}"
+                )
+                kullanici_url = "https://firestore.googleapis.com/v1/" + kullanici_belge_yolu
+                try:
+                    kullanici_belge = self.istek("GET", kullanici_url)
+                    kullanici_update_time = kullanici_belge.get("updateTime")
+                    if not kullanici_update_time:
+                        kullanici_belge_yolu = None
+                except RuntimeError as kullanici_hatasi:
+                    if "404" in str(kullanici_hatasi) or "NOT_FOUND" in str(kullanici_hatasi).upper():
+                        kullanici_belge_yolu = None
+                    else:
+                        raise
+
             eski_kasa = Decimal("0.00")
             yeni_kasa = Decimal("0.00")
+            kasa_update_time = None
             if kasa_aktarimi > 0:
-                kasa_oku = self.istek(
-                    "GET", kasa_belge_url,
-                    params={"transaction": transaction}
-                )
+                kasa_oku = self.istek("GET", kasa_belge_url)
+                kasa_update_time = kasa_oku.get("updateTime")
+                if not kasa_update_time:
+                    raise RuntimeError("Firestore kasa belgesinin updateTime bilgisini döndürmedi.")
                 kasa_alanlari = kasa_oku.get("fields", {})
                 eski_kasa = Decimal(str(
                     firestore_deger_coz(
@@ -792,10 +952,9 @@ class FirebaseBaglanti:
                     ) or 0
                 )).quantize(Decimal("0.01"))
                 yeni_kasa = (eski_kasa + kasa_aktarimi).quantize(Decimal("0.01"))
+
             if yeni < 0:
-                raise ValueError(
-                    "YETERSIZ_BAKIYE|" + str(eski)
-                )
+                raise ValueError("YETERSIZ_BAKIYE|" + str(eski))
 
             simdi = datetime.now()
             islem_id = secrets.token_hex(10)
@@ -819,7 +978,8 @@ class FirebaseBaglanti:
                         "name": belge_yolu,
                         "fields": {"bakiye": firestore_sayi(yeni)}
                     },
-                    "updateMask": {"fieldPaths": ["bakiye"]}
+                    "updateMask": {"fieldPaths": ["bakiye"]},
+                    "currentDocument": {"updateTime": kart_update_time}
                 },
                 {
                     "update": {
@@ -829,6 +989,15 @@ class FirebaseBaglanti:
                     "currentDocument": {"exists": False}
                 }
             ]
+            if kullanici_belge_yolu and kullanici_update_time:
+                yazilar.append({
+                    "update": {
+                        "name": kullanici_belge_yolu,
+                        "fields": {"bakiye": firestore_sayi(yeni)}
+                    },
+                    "updateMask": {"fieldPaths": ["bakiye"]},
+                    "currentDocument": {"updateTime": kullanici_update_time}
+                })
             if kasa_aktarimi > 0:
                 kasa_islem_id = secrets.token_hex(10)
                 kasa_islem_yolu = (
@@ -841,7 +1010,8 @@ class FirebaseBaglanti:
                             "name": kasa_belge_yolu,
                             "fields": {"kasaKusuratBakiye": firestore_sayi(yeni_kasa)}
                         },
-                        "updateMask": {"fieldPaths": ["kasaKusuratBakiye"]}
+                        "updateMask": {"fieldPaths": ["kasaKusuratBakiye"]},
+                        "currentDocument": {"updateTime": kasa_update_time}
                     },
                     {
                         "update": {
@@ -860,22 +1030,29 @@ class FirebaseBaglanti:
                         "currentDocument": {"exists": False}
                     }
                 ])
+
             try:
+                # Transaction ID olmadan tek atomik commit. Bütün bakiyeler ve
+                # hareket kayıtları birlikte yazılır veya hiçbiri yazılmaz.
                 self.istek(
                     "POST", koleksiyon_url + ":commit",
-                    json={"transaction": transaction, "writes": yazilar}
+                    json={"writes": yazilar}
                 )
                 self.kart_belgeleri[uid] = belge_yolu
                 return eski, yeni
             except Exception as hata:
-                # ABORTED, 409 ve 412 çakışmalarında yeni transaction ile tekrar dene.
                 mesaj = str(hata).upper()
-                if deneme < 4 and any(x in mesaj for x in ("ABORTED", "409", "412", "FAILED_PRECONDITION")):
+                if deneme < 4 and any(
+                    x in mesaj for x in (
+                        "ABORTED", "409", "412", "FAILED_PRECONDITION",
+                        "UPDATE_TIME", "PRECONDITION"
+                    )
+                ):
                     time.sleep(0.15 * (deneme + 1))
                     continue
                 raise
 
-        raise RuntimeError("Bakiye işlemi çakışma nedeniyle tamamlanamadı.")
+        raise RuntimeError("Bakiye işlemi eşzamanlı değişiklik nedeniyle tamamlanamadı.")
 
     def islemleri_getir(self, uid):
         """Kart UID'sine ait bulut hareketlerini getirir (QR ödemeleri dahil)."""
@@ -1031,7 +1208,8 @@ class Kasa:
         self.rol = self.firebase.kullanici_rolu(
             self.firebase.kullanici_uid, self.firebase.email
         )
-        self.sadece_goruntule = self.rol in ("goruntuleyici", "kullanici")
+        self.firebase.rol = self.rol
+        self.sadece_goruntule = self.rol == "kullanici"
         self.root.title("Mobil Cüzdan | Kasa")
         self.root.configure(bg=KOYU["BG"])
 
@@ -1512,37 +1690,56 @@ class Kasa:
         if not self.sadece_goruntule:
             return
 
+        # Normal kullanıcı Python kasada yalnızca bakiye sorgular.
+        # Satış ve sistem çıktısı sekmeleri tamamen gizlenir.
+        try:
+            self.tabs.hide(self.satis_s)
+            self.tabs.hide(self.gecmis_s)
+            self.tabs.select(self.kart_s)
+        except (tk.TclError, AttributeError):
+            pass
+
+        # Kart hareketleri/temizleme paneli kullanıcıya gösterilmez.
+        try:
+            self.kart_gecmis_paneli.pack_forget()
+        except (tk.TclError, AttributeError):
+            pass
+
+        izinli = (
+            self.cikis_buton,
+            self.kucult_buton,
+            self.tema_buton,
+            self.com,
+            self.port_yenile_buton,
+            self.port_buton,
+            self.bakiye_sorgula_buton,
+        )
+
         def kilitle(widget):
-            # Görüntüleyici modunda daima açık kalacak kontroller:
-            # tema, COM seçimi, port yenileme ve cihaz bağlantısı,
-            # kart bakiyesi sorgulama ve çıkış.
-            izinli = (
-                self.cikis_buton,
-                getattr(self, "yonetici_basvuru_buton", None),
-                getattr(self, "qr_ust_buton", None),
-                getattr(self, "tema_buton", None),
-                getattr(self, "com", None),
-                getattr(self, "port_yenile_buton", None),
-                getattr(self, "port_buton", None),
-                getattr(self, "bakiye_sorgula_buton", None),
-            )
-            for alt in widget.winfo_children():
-                try:
-                    tur = alt.winfo_class()
-                    if any(alt is izinli_widget for izinli_widget in izinli if izinli_widget is not None):
-                        pass
-                    elif tur in ("Button", "Entry", "Spinbox", "TEntry", "TCombobox", "TSpinbox"):
-                        alt.configure(state="disabled")
-                    elif tur == "Text":
-                        alt.configure(state="disabled")
-                    elif tur == "Treeview":
-                        alt.bind("<Double-1>", lambda olay: "break")
+            try:
+                if any(widget is item for item in izinli):
+                    return
+
+                tur = widget.winfo_class()
+                if tur in ("Button", "Entry", "Spinbox", "TEntry",
+                           "TCombobox", "TSpinbox", "Checkbutton",
+                           "Radiobutton", "Menubutton"):
+                    widget.configure(state="disabled")
+                elif tur == "Text":
+                    widget.configure(state="disabled")
+                elif tur == "Treeview":
+                    widget.bind("<Double-1>", lambda olay: "break")
+            except (tk.TclError, AttributeError):
+                pass
+
+            try:
+                for alt in widget.winfo_children():
                     kilitle(alt)
-                except (tk.TclError, AttributeError):
-                    pass
+            except (tk.TclError, AttributeError):
+                pass
 
         kilitle(self.root)
-        self.durum.config(text="Görüntüleme modu: işlem yetkiniz yok.")
+        self.durum.config(text="Kullanıcı modu: yalnızca bakiye sorgulama açık.")
 
     def yonetici_paneli_ac(self):
         if self.rol != "bas_yonetici":
@@ -1824,21 +2021,6 @@ class Kasa:
             )
             self.yonetici_buton.pack(side="right", padx=5, pady=8)
 
-        elif self.rol in ("kullanici", "goruntuleyici"):
-            self.yonetici_basvuru_buton = self.buton(
-                ust, "YÖNETİCİLİK İSTE", self.yonetici_basvurusu,
-                self.R["GREEN"]
-            )
-            self.yonetici_basvuru_buton.pack(side="right", padx=5, pady=8)
-            try:
-                mevcut_basvuru = self.firebase.yonetici_istegi_getir(self.firebase.kullanici_uid)
-                if mevcut_basvuru and mevcut_basvuru.get("durum") == "bekliyor":
-                    self.yonetici_basvuru_buton.config(state="disabled", text="BAŞVURU BEKLİYOR")
-                elif mevcut_basvuru and mevcut_basvuru.get("durum") == "reddedildi":
-                    self.yonetici_basvuru_buton.config(text="YENİDEN BAŞVUR")
-            except Exception as hata:
-                print("Başvuru durumu okunamadı:", hata)
-
         self.tema_buton = self.buton(
             ust, "☀ Açık tema", self.tema_degistir,
             self.R["PANEL2"]
@@ -1851,15 +2033,12 @@ class Kasa:
             "goruntuleyici": "GÖRÜNTÜLEYİCİ",
             "kullanici": "KULLANICI"
         }
-        # Kasa hesabında rol etiketi gösterilmez; diğer hesaplarda korunur.
-        self.rol_yazi = None
-        if self.rol != "kasa":
-            self.rol_yazi = tk.Label(
-                ust, text=rol_yazilari.get(self.rol, "GÖRÜNTÜLEYİCİ"),
-                bg=self.R["PANEL"], fg=self.R["CYAN"],
-                font=(FONT, 9, "bold")
-            )
-            self.rol_yazi.pack(side="right", padx=10)
+        self.rol_yazi = tk.Label(
+            ust, text=rol_yazilari.get(self.rol, "KULLANICI"),
+            bg=self.R["PANEL"], fg=self.R["CYAN"],
+            font=(FONT, 9, "bold")
+        )
+        self.rol_yazi.pack(side="right", padx=10)
 
         self.saat_yazi = tk.Label(
             ust,
@@ -2306,10 +2485,10 @@ class Kasa:
 
     def qr_ile_odeme(self):
         """Sepet için QR ödeme talebi oluşturur ve sonucu canlı takip eder."""
-        if self.rol != "kasa":
+        if self.rol == "kullanici":
             messagebox.showerror(
                 "QR ödeme yetkisi",
-                "QR ödeme yalnızca kasa oturumu açıkken kullanılabilir.",
+                "QR ödeme yalnızca yönetici hesaplarına açıktır.",
                 parent=self.root
             )
             return
@@ -2362,6 +2541,7 @@ class Kasa:
 
             kapandi = {"deger": False}
             kontrol_id = {"deger": None}
+            hata_penceresi_gosterildi = {"deger": False}
 
             def kapat():
                 kapandi["deger"] = True
@@ -2444,9 +2624,16 @@ class Kasa:
                         )
                 except Exception as hata:
                     durum.config(
-                        text="Bağlantı kontrolü başarısız. Yeniden deneniyor: " + str(hata)[:90],
-                        fg=self.R["CYAN"]
+                        text="QR durumu okunamadı. Teknik hata penceresini inceleyin.",
+                        fg=self.R["RED"]
                     )
+                    if not hata_penceresi_gosterildi["deger"]:
+                        hata_penceresi_gosterildi["deger"] = True
+                        hata_detay_penceresi(
+                            pencere, "QR kontrol hatası", "QR ödeme durumunu Firebase'den okuma", hata,
+                            ek_bilgi=f"İşlem kimliği: {islem_id}\nKasa kimliği: {KASA_ID}"
+                        )
+                    return
 
                 if not kapandi["deger"] and pencere.winfo_exists():
                     kontrol_id["deger"] = pencere.after(1800, kontrol)
@@ -2454,7 +2641,10 @@ class Kasa:
             kontrol_id["deger"] = pencere.after(500, kontrol)
 
         except Exception as hata:
-            messagebox.showerror("QR ödeme", str(hata))
+            hata_detay_penceresi(
+                self.root, "QR ödeme hatası", "QR ödeme talebi oluşturma / QR penceresini hazırlama", hata,
+                ek_bilgi=f"Kasa kimliği: {KASA_ID}\nSepetteki ürün sayısı: {len(self.sepet)}"
+            )
 
     def odeme_yap(self, uid, islem):
         bakiye = self.bakiye(uid)
@@ -2901,6 +3091,7 @@ class Kasa:
         self.bakiye_sorgula_buton.pack(fill="x", pady=4)
 
         sag = self.panel(ana)
+        self.kart_gecmis_paneli = sag
         sag.pack(side="left", fill="both", expand=True)
 
         son_ust = tk.Frame(sag, bg=self.R["PANEL"])
@@ -3282,7 +3473,7 @@ class Kasa:
         if self.sadece_goruntule and (
             self.bekleyen is None or self.bekleyen.get("tur") != "sorgula"
         ):
-            self.log_yaz("Görüntüleme modunda yalnızca bakiye sorgulanabilir.")
+            self.log_yaz("Kullanıcı modunda yalnızca bakiye sorgulanabilir.")
             return
         self.secili_uid = uid
         self.bakiyeler.setdefault(uid, Decimal("0.00"))
@@ -3290,7 +3481,8 @@ class Kasa:
 
         try:
             bulut_bakiye = self.firebase.kart_getir(
-                uid, str(self.bakiye(uid))
+                uid, str(self.bakiye(uid)),
+                olustur=not self.sadece_goruntule
             )
             self.bakiyeler[uid] = Decimal(str(bulut_bakiye)).quantize(Decimal("0.01"))
             # Güncel bulut bakiyesi yerel önbelleğe de yazılır.
