@@ -1,0 +1,34 @@
+name: Export Windows source for ChatGPT
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/export-windows-source-chat.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Package Windows source files
+        uses: actions/upload-artifact@v4
+        with:
+          name: MobilCuzdan-Windows-Source-Chat
+          path: |
+            windows/MobilCuzdan_Kasa_EXE_Hazir.txt
+            windows/MobilCuzdan_EXE_Olustur.bat
+            windows/README.md
+            windows/MobilCuzdan_vektorel.svg
+            windows/MobilCuzdan_Vektor_Kaynakli.ico
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 3
