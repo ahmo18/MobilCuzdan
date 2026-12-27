@@ -31,7 +31,7 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ inputs.version || '3.8.1' }}"
-          if ($version -notmatch '^\d+\.\d+\.\d+
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
             throw "Version must use x.y.z format."
           }
           $source = "windows/MobilCuzdan_Kasa_EXE_Hazir.txt"
