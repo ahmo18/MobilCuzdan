@@ -1,23 +1,19 @@
-name: Publish one MobilCuzdan Windows release
+name: Publish MobilCuzdan Windows release
 
 on:
   push:
     branches: [main]
     paths:
       - "windows/MobilCuzdan_Kasa_EXE_Hazir.txt"
+      - "windows/MobilCuzdan_Vektor_Kaynakli.ico"
+      - ".github/workflows/publish-single-windows-release.yml"
   workflow_dispatch:
-    inputs:
-      version:
-        description: "Windows version (for example 3.8.1)"
-        required: true
-        default: "3.8.1"
-        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: mobilcuzdan-windows-release-${{ inputs.version || '3.8.1' }}
+  group: mobilcuzdan-windows-release
   cancel-in-progress: false
 
 jobs:
@@ -27,22 +23,19 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Validate version and source
+      - name: Read and validate source version
+        id: version
         shell: pwsh
         run: |
-          $version = "${{ inputs.version || '3.8.1' }}"
-          if ($version -notmatch '^\d+\.\d+\.\d+$') {
-            throw "Version must use x.y.z format."
-          }
           $source = "windows/MobilCuzdan_Kasa_EXE_Hazir.txt"
           if (!(Test-Path $source)) { throw "Windows Python source is missing." }
-          $expected = 'APP_VERSION = "' + $version + '"'
-          if (-not (Select-String -Path $source -SimpleMatch $expected -Quiet)) {
-            throw "Source APP_VERSION does not match requested version $version. Update the source first."
-          }
-          if (!(Test-Path "windows/MobilCuzdan_Vektor_Kaynakli.ico")) {
-            throw "Windows icon is missing."
-          }
+          $match = Select-String -Path $source -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+          if ($null -eq $match) { throw "APP_VERSION was not found in the Windows source." }
+          $version = $match.Matches[0].Groups[1].Value
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid APP_VERSION: $version" }
+          if (!(Test-Path "windows/MobilCuzdan_Vektor_Kaynakli.ico")) { throw "Windows icon is missing." }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Building Windows version $version"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -54,13 +47,13 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install pyinstaller requests pyserial certifi "qrcode[pil]" Pillow
 
-      - name: Prepare source and build EXE
+      - name: Build standalone EXE
         working-directory: windows
         shell: pwsh
         run: |
           Copy-Item "MobilCuzdan_Kasa_EXE_Hazir.txt" "MobilCuzdan_Kasa_EXE_Hazir.py"
           $icon = (Resolve-Path "MobilCuzdan_Vektor_Kaynakli.ico").Path
-          $args = @(
+          $pyinstallerArgs = @(
             "--noconfirm", "--clean", "--onefile", "--windowed",
             "--name", "MobilCuzdan",
             "--icon", $icon,
@@ -73,281 +66,51 @@ jobs:
             "--hidden-import", "serial.tools.list_ports_windows",
             "MobilCuzdan_Kasa_EXE_Hazir.py"
           )
-          python -m PyInstaller @args
-          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
-          if (!(Test-Path "dist/MobilCuzdan.exe")) { throw "EXE output missing." }
+          python -m PyInstaller @pyinstallerArgs
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE." }
+          if (!(Test-Path "dist/MobilCuzdan.exe")) { throw "EXE output is missing." }
+          if ((Get-Item "dist/MobilCuzdan.exe").Length -lt 100000) { throw "EXE output is unexpectedly small." }
 
       - name: Create Windows release ZIP
         shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          $version = "${{ inputs.version || '3.8.1' }}"
           $stage = Join-Path $PWD "release-stage"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "windows/dist/MobilCuzdan.exe" $stage
-          Copy-Item "windows/MobilCuzdan_Kasa_EXE_Hazir.txt" $stage
-          Copy-Item "windows/MobilCuzdan_EXE_Olustur.bat" $stage
-          Copy-Item "windows/MobilCuzdan_Vektor_Kaynakli.ico" $stage
-          Copy-Item "windows/mobilcuzdan_config.example.json" $stage
-          Copy-Item "windows/README.md" $stage
-          $zip = "MobilCuzdan_Windows_$version.zip"
-          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
-          if (!(Test-Path $zip)) { throw "Release ZIP was not created." }
-
-      - name: Create or update Windows release
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-        shell: pwsh
-        run: |
-          $version = "${{ inputs.version || '3.8.1' }}"
-          $tag = "windows-v$version"
-          $zip = "MobilCuzdan_Windows_$version.zip"
-          $title = "MobilCuzdan Windows Kasa $version"
-          $notes = "Windows kasa sürümü $version. Android APK sürümünden bağımsızdır."
-          gh release view $tag 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $zip --clobber
-            gh release edit $tag --title $title --notes $notes
-          } else {
-            gh release create $tag $zip --title $title --notes $notes --target $env:GITHUB_SHA
-          }
-          if ($LASTEXITCODE -ne 0) { throw "GitHub Release publication failed." }
-) {
-            throw "Version must use x.y.z format."
-          }
-          $source = "windows/MobilCuzdan_Kasa_EXE_Hazir.txt"
-          if (!(Test-Path $source)) { throw "Windows Python source is missing." }
-          $expected = 'APP_VERSION = "' + $version + '"'
-          if (-not (Select-String -Path $source -SimpleMatch $expected -Quiet)) {
-            throw "Source APP_VERSION does not match requested version $version. Update the source first."
-          }
-          if (!(Test-Path "windows/MobilCuzdan_Vektor_Kaynakli.ico")) {
-            throw "Windows icon is missing."
-          }
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install build dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install pyinstaller requests pyserial certifi "qrcode[pil]" Pillow
-
-      - name: Prepare source and build EXE
-        working-directory: windows
-        shell: pwsh
-        run: |
-          Copy-Item "MobilCuzdan_Kasa_EXE_Hazir.txt" "MobilCuzdan_Kasa_EXE_Hazir.py"
-          $icon = (Resolve-Path "MobilCuzdan_Vektor_Kaynakli.ico").Path
-          $args = @(
-            "--noconfirm", "--clean", "--onefile", "--windowed",
-            "--name", "MobilCuzdan",
-            "--icon", $icon,
-            "--add-data", "$icon;.",
-            "--distpath", (Join-Path $PWD "dist"),
-            "--workpath", (Join-Path $PWD "build"),
-            "--specpath", (Join-Path $PWD "build"),
-            "--collect-all", "certifi", "--collect-all", "qrcode",
-            "--hidden-import", "serial.tools.list_ports",
-            "--hidden-import", "serial.tools.list_ports_windows",
-            "MobilCuzdan_Kasa_EXE_Hazir.py"
+          $files = @(
+            "windows/dist/MobilCuzdan.exe",
+            "windows/MobilCuzdan_Kasa_EXE_Hazir.txt",
+            "windows/MobilCuzdan_EXE_Olustur.bat",
+            "windows/MobilCuzdan_Vektor_Kaynakli.ico",
+            "windows/mobilcuzdan_config.example.json",
+            "windows/README.md"
           )
-          python -m PyInstaller @args
-          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
-          if (!(Test-Path "dist/MobilCuzdan.exe")) { throw "EXE output missing." }
-
-      - name: Create Windows release ZIP
-        shell: pwsh
-        run: |
-          $version = "${{ inputs.version || '3.8.1' }}"
-          $stage = Join-Path $PWD "release-stage"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "windows/dist/MobilCuzdan.exe" $stage
-          Copy-Item "windows/MobilCuzdan_Kasa_EXE_Hazir.txt" $stage
-          Copy-Item "windows/MobilCuzdan_EXE_Olustur.bat" $stage
-          Copy-Item "windows/MobilCuzdan_Vektor_Kaynakli.ico" $stage
-          Copy-Item "windows/mobilcuzdan_config.example.json" $stage
-          Copy-Item "windows/README.md" $stage
-          $zip = "MobilCuzdan_Windows_$version.zip"
+          foreach ($file in $files) {
+            if (!(Test-Path $file)) { throw "Required release file is missing: $file" }
+            Copy-Item $file $stage
+          }
+          $zip = "MobilCuzdan_Windows_$env:VERSION.zip"
           Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
           if (!(Test-Path $zip)) { throw "Release ZIP was not created." }
 
-      - name: Create or update Windows release
+      - name: Create or update GitHub release
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
         shell: pwsh
         run: |
-          $version = "${{ inputs.version || '3.8.1' }}"
-          $tag = "windows-v$version"
-          $zip = "MobilCuzdan_Windows_$version.zip"
-          $title = "MobilCuzdan Windows Kasa $version"
-          $notes = "Windows kasa sürümü $version. Android APK sürümünden bağımsızdır."
-          gh release view $tag 2>$null
+          $tag = "windows-v$env:VERSION"
+          $zip = "MobilCuzdan_Windows_$env:VERSION.zip"
+          $title = "MobilCuzdan Windows Kasa $env:VERSION"
+          $notes = "Windows kasa sürümü $env:VERSION. Android APK sürümünden bağımsızdır."
+          gh release view $tag 1>$null 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $zip --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Could not upload the Windows ZIP to the existing release." }
             gh release edit $tag --title $title --notes $notes
+            if ($LASTEXITCODE -ne 0) { throw "Could not update the Windows release details." }
           } else {
             gh release create $tag $zip --title $title --notes $notes --target $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { throw "Could not create the Windows GitHub release." }
           }
-          if ($LASTEXITCODE -ne 0) { throw "GitHub Release publication failed." }
-) {
-            throw "Version must use x.y.z format."
-          }
-          $source = "windows/MobilCuzdan_Kasa_EXE_Hazir.txt"
-          if (!(Test-Path $source)) { throw "Windows Python source is missing." }
-          $expected = 'APP_VERSION = "' + $version + '"'
-          if (-not (Select-String -Path $source -SimpleMatch $expected -Quiet)) {
-            throw "Source APP_VERSION does not match requested version $version. Update the source first."
-          }
-          if (!(Test-Path "windows/MobilCuzdan_Vektor_Kaynakli.ico")) {
-            throw "Windows icon is missing."
-          }
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install build dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install pyinstaller requests pyserial certifi "qrcode[pil]" Pillow
-
-      - name: Prepare source and build EXE
-        working-directory: windows
-        shell: pwsh
-        run: |
-          Copy-Item "MobilCuzdan_Kasa_EXE_Hazir.txt" "MobilCuzdan_Kasa_EXE_Hazir.py"
-          $icon = (Resolve-Path "MobilCuzdan_Vektor_Kaynakli.ico").Path
-          $args = @(
-            "--noconfirm", "--clean", "--onefile", "--windowed",
-            "--name", "MobilCuzdan",
-            "--icon", $icon,
-            "--add-data", "$icon;.",
-            "--distpath", (Join-Path $PWD "dist"),
-            "--workpath", (Join-Path $PWD "build"),
-            "--specpath", (Join-Path $PWD "build"),
-            "--collect-all", "certifi", "--collect-all", "qrcode",
-            "--hidden-import", "serial.tools.list_ports",
-            "--hidden-import", "serial.tools.list_ports_windows",
-            "MobilCuzdan_Kasa_EXE_Hazir.py"
-          )
-          python -m PyInstaller @args
-          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
-          if (!(Test-Path "dist/MobilCuzdan.exe")) { throw "EXE output missing." }
-
-      - name: Create Windows release ZIP
-        shell: pwsh
-        run: |
-          $version = "${{ inputs.version || '3.8.1' }}"
-          $stage = Join-Path $PWD "release-stage"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "windows/dist/MobilCuzdan.exe" $stage
-          Copy-Item "windows/MobilCuzdan_Kasa_EXE_Hazir.txt" $stage
-          Copy-Item "windows/MobilCuzdan_EXE_Olustur.bat" $stage
-          Copy-Item "windows/MobilCuzdan_Vektor_Kaynakli.ico" $stage
-          Copy-Item "windows/mobilcuzdan_config.example.json" $stage
-          Copy-Item "windows/README.md" $stage
-          $zip = "MobilCuzdan_Windows_$version.zip"
-          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
-          if (!(Test-Path $zip)) { throw "Release ZIP was not created." }
-
-      - name: Create or update Windows release
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-        shell: pwsh
-        run: |
-          $version = "${{ inputs.version || '3.8.1' }}"
-          $tag = "windows-v$version"
-          $zip = "MobilCuzdan_Windows_$version.zip"
-          $title = "MobilCuzdan Windows Kasa $version"
-          $notes = "Windows kasa sürümü $version. Android APK sürümünden bağımsızdır."
-          gh release view $tag 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $zip --clobber
-            gh release edit $tag --title $title --notes $notes
-          } else {
-            gh release create $tag $zip --title $title --notes $notes --target $env:GITHUB_SHA
-          }
-          if ($LASTEXITCODE -ne 0) { throw "GitHub Release publication failed." }
-) {
-            throw "Version must use x.y.z format."
-          }
-          $source = "windows/MobilCuzdan_Kasa_EXE_Hazir.txt"
-          if (!(Test-Path $source)) { throw "Windows Python source is missing." }
-          $expected = 'APP_VERSION = "' + $version + '"'
-          if (-not (Select-String -Path $source -SimpleMatch $expected -Quiet)) {
-            throw "Source APP_VERSION does not match requested version $version. Update the source first."
-          }
-          if (!(Test-Path "windows/MobilCuzdan_Vektor_Kaynakli.ico")) {
-            throw "Windows icon is missing."
-          }
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install build dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install pyinstaller requests pyserial certifi "qrcode[pil]" Pillow
-
-      - name: Prepare source and build EXE
-        working-directory: windows
-        shell: pwsh
-        run: |
-          Copy-Item "MobilCuzdan_Kasa_EXE_Hazir.txt" "MobilCuzdan_Kasa_EXE_Hazir.py"
-          $icon = (Resolve-Path "MobilCuzdan_Vektor_Kaynakli.ico").Path
-          $args = @(
-            "--noconfirm", "--clean", "--onefile", "--windowed",
-            "--name", "MobilCuzdan",
-            "--icon", $icon,
-            "--add-data", "$icon;.",
-            "--distpath", (Join-Path $PWD "dist"),
-            "--workpath", (Join-Path $PWD "build"),
-            "--specpath", (Join-Path $PWD "build"),
-            "--collect-all", "certifi", "--collect-all", "qrcode",
-            "--hidden-import", "serial.tools.list_ports",
-            "--hidden-import", "serial.tools.list_ports_windows",
-            "MobilCuzdan_Kasa_EXE_Hazir.py"
-          )
-          python -m PyInstaller @args
-          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
-          if (!(Test-Path "dist/MobilCuzdan.exe")) { throw "EXE output missing." }
-
-      - name: Create Windows release ZIP
-        shell: pwsh
-        run: |
-          $version = "${{ inputs.version || '3.8.1' }}"
-          $stage = Join-Path $PWD "release-stage"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "windows/dist/MobilCuzdan.exe" $stage
-          Copy-Item "windows/MobilCuzdan_Kasa_EXE_Hazir.txt" $stage
-          Copy-Item "windows/MobilCuzdan_EXE_Olustur.bat" $stage
-          Copy-Item "windows/MobilCuzdan_Vektor_Kaynakli.ico" $stage
-          Copy-Item "windows/mobilcuzdan_config.example.json" $stage
-          Copy-Item "windows/README.md" $stage
-          $zip = "MobilCuzdan_Windows_$version.zip"
-          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
-          if (!(Test-Path $zip)) { throw "Release ZIP was not created." }
-
-      - name: Create or update Windows release
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-        shell: pwsh
-        run: |
-          $version = "${{ inputs.version || '3.8.1' }}"
-          $tag = "windows-v$version"
-          $zip = "MobilCuzdan_Windows_$version.zip"
-          $title = "MobilCuzdan Windows Kasa $version"
-          $notes = "Windows kasa sürümü $version. Android APK sürümünden bağımsızdır."
-          gh release view $tag 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $zip --clobber
-            gh release edit $tag --title $title --notes $notes
-          } else {
-            gh release create $tag $zip --title $title --notes $notes --target $env:GITHUB_SHA
-          }
-          if ($LASTEXITCODE -ne 0) { throw "GitHub Release publication failed." }
