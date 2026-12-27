@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: mobilcuzdan-windows-release-${{ inputs.version }}
+  group: mobilcuzdan-windows-release-${{ inputs.version || '3.8.1' }}
   cancel-in-progress: false
 
 jobs:
@@ -30,7 +30,7 @@ jobs:
       - name: Validate version and source
         shell: pwsh
         run: |
-          $version = "${{ inputs.version }}"
+          $version = "${{ inputs.version || '3.8.1' }}"
           if ($version -notmatch '^\d+\.\d+\.\d+) {
             throw "Version must use x.y.z format."
           }
@@ -80,7 +80,7 @@ jobs:
       - name: Create Windows release ZIP
         shell: pwsh
         run: |
-          $version = "${{ inputs.version }}"
+          $version = "${{ inputs.version || '3.8.1' }}"
           $stage = Join-Path $PWD "release-stage"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "windows/dist/MobilCuzdan.exe" $stage
@@ -98,7 +98,7 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         shell: pwsh
         run: |
-          $version = "${{ inputs.version }}"
+          $version = "${{ inputs.version || '3.8.1' }}"
           $tag = "windows-v$version"
           $zip = "MobilCuzdan_Windows_$version.zip"
           $title = "MobilCuzdan Windows Kasa $version"
@@ -160,7 +160,7 @@ jobs:
       - name: Create Windows release ZIP
         shell: pwsh
         run: |
-          $version = "${{ inputs.version }}"
+          $version = "${{ inputs.version || '3.8.1' }}"
           $stage = Join-Path $PWD "release-stage"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "windows/dist/MobilCuzdan.exe" $stage
@@ -178,7 +178,7 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         shell: pwsh
         run: |
-          $version = "${{ inputs.version }}"
+          $version = "${{ inputs.version || '3.8.1' }}"
           $tag = "windows-v$version"
           $zip = "MobilCuzdan_Windows_$version.zip"
           $title = "MobilCuzdan Windows Kasa $version"
