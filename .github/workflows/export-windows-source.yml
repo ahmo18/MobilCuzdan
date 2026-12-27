@@ -1,0 +1,27 @@
+name: Export Windows Source TXT
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/export-windows-source.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Upload current Windows source
+        uses: actions/upload-artifact@v4
+        with:
+          name: MobilCuzdan-Windows-Source-TXT
+          path: windows/MobilCuzdan_Kasa_EXE_Hazir.txt
+          if-no-files-found: error
+          retention-days: 1
