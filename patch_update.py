@@ -1,6 +1,6 @@
 from pathlib import Path
 
-# 3.7: QR insufficient-balance status is relayed to the cashier.
+# 3.9: Clean public-facing Android UI; hide backend identifiers and remove incoming/outgoing summary cards.
 source = r'''package com.ahmo18.mobilcuzdan
 
 import android.app.Activity
@@ -271,7 +271,7 @@ class MainActivity : Activity() {
         baseScreen("Hoş geldin")
         cardBox("Cüzdanın, tek ekranda.", true)
         section("HESABINA GİRİŞ YAP")
-        note("Firebase hesabınla oturum aç.")
+        note("E-posta ve şifrenle giriş yap.")
         val email = field("E-posta")
         email.inputType = android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS or android.text.InputType.TYPE_CLASS_TEXT
         val pass = field("Şifre", password = true)
@@ -292,7 +292,7 @@ class MainActivity : Activity() {
                     firebaseUid=authUid(idToken!!)
                     if (!refreshToken.isNullOrBlank()) saveSession(e, refreshToken!!)
                     runOnUiThread { loadWallet() }
-                } catch(ex:Exception) { runOnUiThread { status.text="Giriş başarısız: "+ex.message } }
+                } catch(ex:Exception) { runOnUiThread { status.text="Giriş yapılamadı. Bilgilerini kontrol edip tekrar dene." } }
             }
         }
         button("Yeni hesap oluştur") { showRegister() }
@@ -382,7 +382,7 @@ class MainActivity : Activity() {
                     currentBalance=0.0
                     runOnUiThread { loadWallet() }
                 } catch(ex:Exception) {
-                    runOnUiThread { status.text="Hesap oluşturulamadı: "+ex.message }
+                    runOnUiThread { status.text="Hesap oluşturulamadı. Bilgilerini kontrol edip tekrar dene." }
                 }
             }
         }
@@ -393,7 +393,7 @@ class MainActivity : Activity() {
     private fun showNoCardScreen() {
         baseScreen("Hesabın oluşturuldu")
         cardBox("Hesabın hazır.", true)
-        note("Firebase hesabın başarıyla oluşturuldu. Henüz bir RFID kartı bağlanmadığı için cüzdan bakiyesi ve işlemler kullanılamıyor.")
+        note("Hesabın başarıyla oluşturuldu. Henüz bir RFID kartı bağlanmadığı için cüzdan bakiyesi ve işlemler kullanılamıyor.")
         section("HESAP")
         cardBox(accountEmail ?: "-")
         note("Kart eşleştirmesi daha sonra yönetici tarafından yapılabilir.")
@@ -502,8 +502,8 @@ class MainActivity : Activity() {
             } catch (ex: Exception) {
                 runOnUiThread {
                     baseScreen("Hesabım")
-                    cardBox("Hesap yüklenemedi")
-                    note(ex.message ?: "Bilinmeyen hata")
+                    cardBox("Hesap bilgileri alınamadı")
+                    note("Bağlantını kontrol edip tekrar dene.")
                     button("Tekrar dene") { loadWallet() }
                     button("Çıkış yap") { logout() }
                 }
@@ -574,7 +574,6 @@ class MainActivity : Activity() {
         top.addView(TextView(this).apply { text=if(balanceHidden) "◉" else "◎"; textSize=20f; setTextColor(Color.WHITE); setPadding(10,0,4,0); setOnClickListener { balanceHidden=!balanceHidden; showWallet(history) } })
         balanceCard.addView(top)
         balanceCard.addView(TextView(this).apply { text=if(balanceHidden) "•••••• ₺" else String.format("%.2f ₺",currentBalance); textSize=31f; typeface=Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); setPadding(0,12,0,5) })
-        balanceCard.addView(TextView(this).apply { text="Kart UID: "+(cardUid ?: "-"); textSize=10f; setTextColor(Color.rgb(215,248,240)) })
         root.addView(balanceCard,LinearLayout.LayoutParams(-1,-2).apply { topMargin=10; bottomMargin=10 })
         section("HIZLI İŞLEMLER")
         tileRow("⇄","Para gönder","Transfer",{showTransferDialog()},"♡","Bağış yap","Destek ol",{showDonationDialog()})
@@ -582,15 +581,6 @@ class MainActivity : Activity() {
         tileRow("₺","Para iste","Bir kullanıcıdan para talep et",{showRequestMoneyDialog()},"⇩","Para istekleri","Gelen talepleri yönet",{showMoneyRequests()})
         if (!isAdmin) button("Yöneticilik iste") { sendAdminRequest() }
         tileRow("↻","Bakiyeyi yenile","Güncel bilgileri al",{loadWallet()},"▤","İşlem geçmişi","Tüm hareketler",{showHistoryScreen()})
-        section("HARCAMA ÖZETİ")
-        val incomingTotal = history.filter { it.type.contains("Gelen", true) || it.type.contains("artış", true) }.sumOf { it.amount }
-        val outgoingTotal = history.filter { it.type.contains("Giden", true) || it.type.contains("Bağış", true) || it.type.contains("azalış", true) }.sumOf { it.amount }
-        val summaryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        summaryRow.addView(metricCard("GELEN", String.format("%.2f ₺", incomingTotal), Color.rgb(30,145,105)),
-            LinearLayout.LayoutParams(0,-2,1f).apply { rightMargin=5 })
-        summaryRow.addView(metricCard("GİDEN", String.format("%.2f ₺", outgoingTotal), Color.rgb(215,82,78)),
-            LinearLayout.LayoutParams(0,-2,1f).apply { leftMargin=5 })
-        root.addView(summaryRow, LinearLayout.LayoutParams(-1,-2).apply { topMargin=4; bottomMargin=5 })
         section("HESABIN")
         tileRow("◉","Profilim","Hesap bilgileri",{showProfile()},if(isAdmin) "⚙" else "♙",if(isAdmin) "Yönetim" else "Hesap",if(isAdmin) "Kullanıcıları yönet" else "Cüzdan bilgileri",{if(isAdmin) showAdminPanel() else showProfile()})
         section("SON İŞLEMLER")
@@ -671,10 +661,10 @@ class MainActivity : Activity() {
                     toast("QR tarama iptal edildi.")
                 }
                 .addOnFailureListener { error ->
-                    toast("QR okuyucu açılamadı: ${error.localizedMessage ?: "bilinmeyen hata"}")
+                    toast("QR okuyucu açılamadı. Tekrar dene.")
                 }
         } catch (e: Exception) {
-            toast("QR okuyucu açılamadı: ${e.localizedMessage ?: "bilinmeyen hata"}")
+            toast("QR okuyucu açılamadı. Tekrar dene.")
         }
     }
 
@@ -721,7 +711,7 @@ class MainActivity : Activity() {
                                     }
                                     runOnUiThread { toast("Ödeme reddedildi.") }
                                 } catch (e: Exception) {
-                                    runOnUiThread { toast("İşlem yanıtlanamadı: " + (e.message ?: "Bilinmeyen hata")) }
+                                    runOnUiThread { toast("İşlem yanıtlanamadı. Tekrar dene.") }
                                 }
                             }
                         }
@@ -731,14 +721,14 @@ class MainActivity : Activity() {
                                     completeQrPayment(islemId)
                                     runOnUiThread { toast("QR ödeme başarıyla tamamlandı."); loadWallet() }
                                 } catch (e: Exception) {
-                                    runOnUiThread { toast("Ödeme başarısız: " + (e.message ?: "Bilinmeyen hata")) }
+                                    runOnUiThread { toast("Ödeme başarısız. Tekrar dene.") }
                                 }
                             }
                         }
                         .show()
                 }
             } catch (e: Exception) {
-                runOnUiThread { toast("QR okunamadı: " + (e.message ?: "Bilinmeyen hata")) }
+                runOnUiThread { toast("QR okunamadı. Tekrar dene.") }
             }
         }
     }
@@ -792,7 +782,7 @@ class MainActivity : Activity() {
                     bottomNav()
                 }
             } catch(e:Exception) {
-                runOnUiThread { status.text="Geçmiş yüklenemedi: "+e.message; button("Tekrar dene") { showHistoryScreen() }; button("←    Ana sayfaya dön") { loadWallet() } }
+                runOnUiThread { status.text="İşlem geçmişi yüklenemedi. Tekrar dene."; button("Tekrar dene") { showHistoryScreen() }; button("←    Ana sayfaya dön") { loadWallet() } }
             }
         }
     }
@@ -801,11 +791,8 @@ class MainActivity : Activity() {
         baseScreen("Profilim")
         cardBox("HESAP ÖZETİ",true)
         section("E-POSTA"); cardBox(accountEmail ?: "-")
-        section("KART KİMLİĞİ"); cardBox(cardUid ?: "-")
         section("GÜNCEL BAKİYE"); cardBox(String.format("%.2f ₺", currentBalance))
         section("HESAP TÜRÜ"); cardBox(when { isAdmin -> "Yönetici"; isCashier -> "Kasa"; else -> "Standart kullanıcı" })
-        note("Firebase kullanıcı kimliği: " + (firebaseUid ?: "-"), 10f)
-        note("Hesap bilgileri Firebase'den alınır.")
         button("←    Cüzdana dön") { loadWallet() }
         button("⇥    Çıkış yap") { logout() }
     }
@@ -865,7 +852,7 @@ class MainActivity : Activity() {
             if (error == null) {
                 toast("Transfer tamamlandı.")
                 loadWallet()
-            } else toast("Transfer başarısız: " + error.message)
+            } else toast("Transfer başarısız. Tekrar dene.")
         }
     }
 
@@ -881,7 +868,7 @@ class MainActivity : Activity() {
         AlertDialogBuilder("Para iste", "Belirttiğin kullanıcıya bir ödeme talebi gönderilir. Kabul etmeden bakiyesi değişmez.", layout) {
             val uid = target.text.toString().trim()
             val value = amount.text.toString().replace(',', '.').toDoubleOrNull()
-            if (uid.isBlank()) { toast("Kart UID'si gerekli."); return@AlertDialogBuilder }
+            if (uid.isBlank()) { toast("Kart bilgisi gerekli."); return@AlertDialogBuilder }
             if (uid == cardUid) { toast("Kendinden para isteyemezsin."); return@AlertDialogBuilder }
             if (value == null || !value.isFinite() || value <= 0.0) { toast("Geçerli bir tutar gir."); return@AlertDialogBuilder }
             runTask({
@@ -952,14 +939,14 @@ class MainActivity : Activity() {
                             button("✓  Kabul et") { answerMoneyRequest(requestId, true) }
                             button("✕  Reddet") { answerMoneyRequest(requestId, false) }
                         } else {
-                            note("Gönderen: $sender • " + String.format("%.2f ₺", amount) + " • " + state)
+                            note("Gönderen kullanıcı • " + String.format("%.2f ₺", amount) + " • " + state)
                         }
                     }
                     section("GÖNDERDİĞİM İSTEKLER")
                     if (outgoing.length() == 0) note("Henüz para isteği göndermedin.")
                     for (i in 0 until outgoing.length()) {
                         val item = outgoing.getJSONObject(i)
-                        note("Alıcı: " + item.optString("aliciUid") + " • " +
+                        note("Alıcı kullanıcı • " +
                             String.format("%.2f ₺", item.optDouble("tutar")) + " • " + item.optString("durum"))
                     }
                     button("↻  Yenile") { showMoneyRequests() }
@@ -967,7 +954,7 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    status.text = "İstekler yüklenemedi: " + (e.message ?: "Bilinmeyen hata")
+                    status.text = "Para istekleri yüklenemedi. Tekrar dene."
                     button("Tekrar dene") { showMoneyRequests() }
                     button("←  Cüzdana dön") { loadWallet() }
                 }
@@ -1100,7 +1087,7 @@ class MainActivity : Activity() {
             if (error == null) {
                 toast("Bağış kaydı oluşturuldu.")
                 loadWallet()
-            } else toast("Bağış yapılamadı: " + error.message)
+            } else toast("Bağış yapılamadı. Tekrar dene.")
         }
     }
 
@@ -1132,7 +1119,7 @@ class MainActivity : Activity() {
                 }
             } catch(e:Exception) {
                 runOnUiThread {
-                    status.text="İstatistikler yüklenemedi: "+e.message
+                    status.text="İstatistikler yüklenemedi. Tekrar dene."
                     button("Tekrar dene") { showAdminPanel() }
                     button("←    Cüzdana dön") { loadWallet() }
                 }
@@ -1184,7 +1171,7 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    status.text = "Başvurular alınamadı: " + (e.message ?: "Bilinmeyen hata")
+                    status.text = "Başvurular alınamadı. Tekrar dene."
                     button("Tekrar dene") { showAdminRequests() }
                     button("←  Yönetim paneline dön") { showAdminPanel() }
                 }
@@ -1231,7 +1218,7 @@ class MainActivity : Activity() {
 
     private fun showUsers() {
         baseScreen("Kullanıcılar")
-        note("Kart UID'si veya e-posta ile ara. Bir kullanıcıya dokunarak bakiyesini düzenleyebilirsin.")
+        note("Kart numarası veya e-posta ile ara. Bir kullanıcıya dokunarak bakiyesini düzenleyebilirsin.")
         val search = field("Kart UID veya e-posta ara")
         root.addView(search, LinearLayout.LayoutParams(-1,112).apply { topMargin=5; bottomMargin=8 })
         val status=TextView(this).apply { text="Kullanıcılar yükleniyor..."; textSize=13f; setTextColor(Color.WHITE); setPadding(3,10,3,10) }
@@ -1286,7 +1273,7 @@ class MainActivity : Activity() {
                         override fun afterTextChanged(s: android.text.Editable?) {}
                     })
                 }
-            } catch(e:Exception) { runOnUiThread { status.text="Kullanıcılar yüklenemedi: "+e.message } }
+            } catch(e:Exception) { runOnUiThread { status.text="Kullanıcılar yüklenemedi. Tekrar dene." } }
         }
     }
     private data class TransactionItem(
@@ -1572,8 +1559,8 @@ if default_config:
     if "FIREBASE_PROJECT_ID" not in g:
         g = g[:insert_at] + fields + g[insert_at:]
 import re
-g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 39', g)
-g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.8"', g)
+g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 40', g)
+g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.9"', g)
 gradle.write_text(g, encoding="utf-8")
 if 'com.journeyapps:zxing-android-embedded' not in g:
     g = g.replace('dependencies {', 'dependencies {\n    implementation("com.journeyapps:zxing-android-embedded:4.3.0")', 1)
