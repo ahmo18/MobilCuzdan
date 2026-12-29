@@ -1,9 +1,9 @@
 # MobilCuzdan
 
-MobilCuzdan is a Firebase-backed Android wallet and companion Windows cashier application.
+MobilCuzdan is a cloud-connected Android wallet and companion Windows cashier application.
 
 ## Current versions
-- Android APK: **3.7** (versionCode **38**)
+- Android APK: **3.9** (versionCode **40**)
 - Windows cashier source: **3.7.1**
 - Build history: [GitHub Actions](https://github.com/ahmo18/MobilCuzdan/actions)
 - Permanent APK downloads: [Releases](https://github.com/ahmo18/MobilCuzdan/releases)
@@ -28,7 +28,7 @@ Pushes to `main` build the APK and publish a temporary `MobilCuzdan-APK` Actions
 ## Build the Windows cashier
 See [windows/README.md](windows/README.md). The local `windows/mobilcuzdan_config.json` must be created from the example and is intentionally ignored by Git.
 
-## Firebase files
+## Database and security files
 The Firestore rules and migration script are reference materials, not automatically deployed configuration. Read [firebase/README.md](firebase/README.md) before using them. Back up the database and review rules before any deployment or migration.
 
 ## Historical records
@@ -37,7 +37,7 @@ The Firestore rules and migration script are reference materials, not automatica
 - [Historical Windows cashier source archive](windows/archive/README.md)
 
 ## Security and scope
-Never commit service-account JSON, private keys, access tokens, passwords, or real local config. Firebase client configuration is not equivalent to a service-account credential, but Firestore Security Rules and backend authorization must still enforce access control.
+Never commit service-account JSON, private keys, access tokens, passwords, or real local config. Client-side service configuration is not equivalent to a service-account credential, but Firestore Security Rules and backend authorization must still enforce access control.
 
 This project is a software demonstration. Do not use it to process real money or sensitive production data without separate security review, production hardening and appropriate operational controls.
 
