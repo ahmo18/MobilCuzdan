@@ -935,7 +935,7 @@ class MainActivity : Activity() {
                         val amount = item.optDouble("tutar")
                         val state = item.optString("durum")
                         if (state == "bekliyor") {
-                            cardBox("Gönderen: $sender\nTutar: " + String.format("%.2f ₺", amount))
+                            cardBox("Gönderen kullanıcı\nTutar: " + String.format("%.2f ₺", amount))
                             button("✓  Kabul et") { answerMoneyRequest(requestId, true) }
                             button("✕  Reddet") { answerMoneyRequest(requestId, false) }
                         } else {
