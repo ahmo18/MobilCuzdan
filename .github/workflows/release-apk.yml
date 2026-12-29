@@ -39,8 +39,8 @@ jobs:
 
       - name: Verify release version
         run: |
-          grep -F 'versionCode = 39' app/build.gradle.kts
-          grep -F 'versionName = "3.8"' app/build.gradle.kts
+          grep -F 'versionCode = 40' app/build.gradle.kts
+          grep -F 'versionName = "3.9"' app/build.gradle.kts
 
       - name: Build APK
         run: gradle assembleDebug
@@ -50,7 +50,7 @@ jobs:
           mkdir -p release
           APK_PATH="$(find app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
           test -n "$APK_PATH"
-          cp "$APK_PATH" release/MobilCuzdan-v3.8.apk
+          cp "$APK_PATH" release/MobilCuzdan-v3.9.apk
           test -s release/MobilCuzdan-v3.8.apk
 
       - name: Upload temporary build artifact
@@ -64,12 +64,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v3.8"
+          TAG="v3.9"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release/MobilCuzdan-v3.8.apk --clobber
           else
             gh release create "$TAG" release/MobilCuzdan-v3.8.apk \
-              --title "MobilCuzdan 3.8" \
-              --notes-file RELEASE_NOTES_3.8.md \
+              --title "MobilCuzdan 3.9" \
+              --notes-file RELEASE_NOTES_3.9.md \
               --target "$GITHUB_SHA"
           fi
